@@ -23,7 +23,9 @@ void main() {
     );
   }
 
-  testWidgets('CardWidget displays Number card correctly', (WidgetTester tester) async {
+  testWidgets('CardWidget displays Number card correctly', (
+    WidgetTester tester,
+  ) async {
     final card = game.Card(
       type: CardType.NUMBER,
       color: CardColor.BLOOD,
@@ -35,12 +37,19 @@ void main() {
     await tester.pumpWidget(createWidgetUnderTest(card));
     await tester.pumpAndSettle();
 
-    // Check for value and suit symbol (Heart)
-    expect(find.text('10'), findsNWidgets(2)); // Top left and bottom right
-    expect(find.text('♥'), findsAtLeastNWidgets(2));
+    expect(find.text('10'), findsNWidgets(2));
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is SuitPip && widget.suit == CardColor.BLOOD,
+      ),
+      findsNWidgets(3),
+    );
+    expect(find.bySemanticsLabel('10 of Blood'), findsOneWidget);
   });
 
-  testWidgets('CardWidget displays Arcanum correctly', (WidgetTester tester) async {
+  testWidgets('CardWidget displays Arcanum correctly', (
+    WidgetTester tester,
+  ) async {
     final card = game.Card(
       type: CardType.ARCANUM,
       color: CardColor.NONE,
@@ -56,7 +65,9 @@ void main() {
     expect(find.byIcon(Icons.auto_fix_high), findsOneWidget);
   });
 
-  testWidgets('CardWidget displays Shadow correctly', (WidgetTester tester) async {
+  testWidgets('CardWidget displays Shadow correctly', (
+    WidgetTester tester,
+  ) async {
     final card = game.Card(
       type: CardType.SHADOW,
       color: CardColor.NONE,

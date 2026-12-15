@@ -288,8 +288,7 @@ class _RoundStrip extends StatelessWidget {
           Tooltip(
             message: trumpDetail,
             child: _MetaLabel(
-              pip: namedSuit ? trump.pip : null,
-              pipColor: namedSuit ? trump.glow : null,
+              suit: namedSuit ? trump : null,
               icon: Icons.auto_awesome_outlined,
               label: namedSuit
                   ? "${loc.translate('trump_label')} · $trumpName"
@@ -309,28 +308,19 @@ class _RoundStrip extends StatelessWidget {
 }
 
 class _MetaLabel extends StatelessWidget {
-  const _MetaLabel({
-    required this.icon,
-    required this.label,
-    this.pip,
-    this.pipColor,
-  });
+  const _MetaLabel({required this.icon, required this.label, this.suit});
 
   final IconData icon;
   final String label;
-  final String? pip;
-  final Color? pipColor;
+  final CardColor? suit;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (pip case final symbol?)
-          Text(
-            symbol,
-            style: TextStyle(color: pipColor, fontSize: 17, height: 1),
-          )
+        if (suit case final color?)
+          SuitPip(suit: color, color: color.glow, size: 17)
         else
           Icon(icon, size: 15, color: ArcanaTheme.gold),
         const SizedBox(width: 5),
@@ -822,10 +812,7 @@ class _DecisionPanel extends StatelessWidget {
                   (color) => color != CardColor.NONE,
                 ))
                   OutlinedButton.icon(
-                    icon: Text(
-                      suit.pip,
-                      style: TextStyle(color: suit.glow, fontSize: 18),
-                    ),
+                    icon: SuitPip(suit: suit, color: suit.glow, size: 18),
                     label: Text(suit.localized(loc)),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(

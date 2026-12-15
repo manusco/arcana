@@ -9,14 +9,6 @@ import '../services/localization_service.dart';
 import 'table_copy.dart';
 
 extension CardSuitStyle on CardColor {
-  String get pip => switch (this) {
-    CardColor.BLOOD => '♥',
-    CardColor.SPIRIT => '♠',
-    CardColor.NATURE => '♣',
-    CardColor.LIGHT => '♦',
-    CardColor.NONE => '✧',
-  };
-
   Color get ink => switch (this) {
     CardColor.BLOOD => const Color(0xFF8C263E),
     CardColor.SPIRIT => const Color(0xFF244990),
@@ -46,6 +38,83 @@ String cardLabel(
   CardType.NUMBER =>
     "${card.value} ${loc.translate('card_of')} ${card.color.localized(loc)}",
 };
+
+class SuitPip extends StatelessWidget {
+  const SuitPip({
+    super.key,
+    required this.suit,
+    required this.color,
+    required this.size,
+  });
+
+  final CardColor suit;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _SuitPipPainter(suit, color),
+  );
+}
+
+class _SuitPipPainter extends CustomPainter {
+  const _SuitPipPainter(this.suit, this.color);
+
+  final CardColor suit;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = switch (suit) {
+      CardColor.BLOOD =>
+        Path()
+          ..moveTo(12, 21)
+          ..cubicTo(9, 18, 2, 13.5, 2, 8)
+          ..cubicTo(2, 3.5, 8.5, 1, 12, 6)
+          ..cubicTo(15.5, 1, 22, 3.5, 22, 8)
+          ..cubicTo(22, 13.5, 15, 18, 12, 21)
+          ..close(),
+      CardColor.SPIRIT =>
+        Path()
+          ..moveTo(12, 2)
+          ..cubicTo(15, 5, 22, 9.5, 22, 14)
+          ..cubicTo(22, 18.5, 16, 20, 13.5, 16)
+          ..quadraticBezierTo(13.5, 21, 17, 22)
+          ..lineTo(7, 22)
+          ..quadraticBezierTo(10.5, 21, 10.5, 16)
+          ..cubicTo(8, 20, 2, 18.5, 2, 14)
+          ..cubicTo(2, 9.5, 9, 5, 12, 2)
+          ..close(),
+      CardColor.NATURE =>
+        Path()
+          ..addOval(Rect.fromCircle(center: const Offset(12, 6.7), radius: 4.7))
+          ..addOval(Rect.fromCircle(center: const Offset(7, 13), radius: 4.9))
+          ..addOval(Rect.fromCircle(center: const Offset(17, 13), radius: 4.9))
+          ..moveTo(12, 11)
+          ..quadraticBezierTo(13, 20, 17, 22)
+          ..lineTo(7, 22)
+          ..quadraticBezierTo(11, 20, 12, 11)
+          ..close(),
+      CardColor.LIGHT =>
+        Path()
+          ..moveTo(12, 1)
+          ..lineTo(21, 12)
+          ..lineTo(12, 23)
+          ..lineTo(3, 12)
+          ..close(),
+      CardColor.NONE => Path(),
+    };
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    canvas.drawPath(outline, Paint()..color = color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SuitPipPainter oldDelegate) =>
+      oldDelegate.suit != suit || oldDelegate.color != color;
+}
 
 class CardWidget extends StatelessWidget {
   final game.Card card;
@@ -155,8 +224,8 @@ class CardWidget extends StatelessWidget {
                             left: 7 * scale,
                             child: _CardIndex(
                               rank: rank,
-                              pip: card.type == CardType.NUMBER
-                                  ? card.color.pip
+                              suit: card.type == CardType.NUMBER
+                                  ? card.color
                                   : null,
                               ink: ink,
                               scale: scale,
@@ -169,8 +238,8 @@ class CardWidget extends StatelessWidget {
                               angle: math.pi,
                               child: _CardIndex(
                                 rank: rank,
-                                pip: card.type == CardType.NUMBER
-                                    ? card.color.pip
+                                suit: card.type == CardType.NUMBER
+                                    ? card.color
                                     : null,
                                 ink: ink,
                                 scale: scale,
@@ -179,13 +248,10 @@ class CardWidget extends StatelessWidget {
                           ),
                           Center(
                             child: card.type == CardType.NUMBER
-                                ? Text(
-                                    card.color.pip,
-                                    style: TextStyle(
-                                      fontSize: 33 * scale,
-                                      color: ink,
-                                      height: 1,
-                                    ),
+                                ? SuitPip(
+                                    suit: card.color,
+                                    size: 33 * scale,
+                                    color: ink,
                                   )
                                 : Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -231,13 +297,13 @@ class CardWidget extends StatelessWidget {
 class _CardIndex extends StatelessWidget {
   const _CardIndex({
     required this.rank,
-    required this.pip,
+    required this.suit,
     required this.ink,
     required this.scale,
   });
 
   final String rank;
-  final String? pip;
+  final CardColor? suit;
   final Color ink;
   final double scale;
 
@@ -254,16 +320,8 @@ class _CardIndex extends StatelessWidget {
             fontWeight: FontWeight.w800,
           ),
         ),
-        if (pip case final symbol?)
-          Text(
-            symbol,
-            style: TextStyle(
-              color: ink,
-              height: .9,
-              fontSize: 13 * scale,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+        if (suit case final color?)
+          SuitPip(suit: color, color: ink, size: 13 * scale),
       ],
     );
   }
