@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 - 2026-12-16
+
+- Gave trump its own panel with a larger suit symbol and the revealed card.
+- Kept a large set of legal bids in view and added direct number entry with inline validation.
+
 ## 1.2.0 - 2026-12-15
 
 - Redesigned the lobby, card faces, table, and results for desktop and portrait screens.

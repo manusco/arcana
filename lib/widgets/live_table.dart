@@ -55,6 +55,37 @@ class LiveTable extends StatelessWidget {
                 final short = size.maxHeight < 515;
                 final edge = compact ? 12.0 : 24.0;
                 final roundOver = vm.phase == GamePhase.ROUND_OVER;
+                final compactTrickHeight = ((size.maxHeight - 460) * .63)
+                    .clamp(short ? 104.0 : 108.0, 285.0);
+                // Leave room for the hand, table headers, and bid guidance.
+                final spaceAboveAndBelowBids = short
+                    ? 326.0
+                    : compact
+                    ? 396.0
+                    : 352.0;
+                final extraTextHeight =
+                    MediaQuery.textScalerOf(context).scale(112) - 112;
+                final bidGridHeight = math.max(
+                  48.0,
+                  size.maxHeight -
+                      spaceAboveAndBelowBids -
+                      extraTextHeight -
+                      (compact ? compactTrickHeight : 0),
+                );
+                // While bidding the trick area is empty. Give that space to
+                // additional button rows so the hand and bids remain visible.
+                final bidRows = _bidGridRows(
+                  state.round + 1,
+                  size.maxWidth - 2 * (edge + (short ? 10 : 13)),
+                );
+                final biddingTrickHeight =
+                    vm.phase == GamePhase.BIDDING &&
+                        _bidHeightFor(bidRows) <= bidGridHeight
+                    ? math.max(
+                        54.0,
+                        compactTrickHeight - (bidRows - 1) * _bidRowStride,
+                      )
+                    : compactTrickHeight;
                 return Column(
                   children: [
                     Padding(
@@ -89,14 +120,14 @@ class LiveTable extends StatelessWidget {
                                         vm: vm,
                                         loc: loc,
                                         compact: true,
-                                        height: ((size.maxHeight - 460) * .63)
-                                            .clamp(short ? 104 : 108, 285),
+                                        height: biddingTrickHeight,
                                       ),
                                       const SizedBox(height: 6),
                                       _DecisionPanel(
                                         vm: vm,
                                         loc: loc,
                                         short: short,
+                                        bidGridHeight: bidGridHeight,
                                       ),
                                     ] else
                                       Row(
@@ -121,6 +152,7 @@ class LiveTable extends StatelessWidget {
                                               vm: vm,
                                               loc: loc,
                                               short: short,
+                                              bidGridHeight: bidGridHeight,
                                             ),
                                           ),
                                         ],
@@ -259,70 +291,191 @@ class _RoundStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = vm.gameState;
     final trump = state.trumpColor;
-    final namedSuit = trump != null && trump != CardColor.NONE;
-    final trumpPending = _needsTrump(vm);
-    final trumpName = namedSuit
-        ? trump.localized(loc)
-        : loc.table(trumpPending ? 'trump_pending' : 'no_trump');
-    final trumpDetail = state.trumpCard == null
-        ? loc.table('full_deal')
-        : state.trumpCard?.type == CardType.SHADOW
-        ? loc.table('shadow_trump')
-        : cardLabel(state.trumpCard!, loc);
-    return Container(
-      alignment: Alignment.centerLeft,
-      decoration: _panelDecoration(),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+    final metadata = Wrap(
+      spacing: 16,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _MetaLabel(
+          icon: Icons.layers_outlined,
+          label: loc.table('round', {
+            'round': state.round,
+            'total': vm.totalRounds,
+          }),
+        ),
+        if (vm.phase == GamePhase.PLAYING ||
+            vm.phase == GamePhase.TRICK_RESOLVING)
           _MetaLabel(
-            icon: Icons.layers_outlined,
-            label: loc.table('round', {
-              'round': state.round,
-              'total': vm.totalRounds,
-            }),
+            icon: Icons.timelapse,
+            label: loc.table('tricks_left', {'count': vm.tricksRemaining}),
           ),
-          Tooltip(
-            message: trumpDetail,
-            child: _MetaLabel(
-              suit: namedSuit ? trump : null,
-              icon: Icons.auto_awesome_outlined,
-              label: namedSuit
-                  ? "${loc.translate('trump_label')} · $trumpName"
-                  : trumpName,
+      ],
+    );
+    final readout = _TrumpReadout(
+      loc: loc,
+      suit: trump == CardColor.NONE ? null : trump,
+      pending: _needsTrump(vm),
+      reveal: state.trumpCard,
+      round: state.round,
+    );
+    return Container(
+      decoration: _panelDecoration(),
+      padding: const EdgeInsets.all(6),
+      child: LayoutBuilder(
+        builder: (context, size) {
+          if (size.maxWidth < 275 ||
+              MediaQuery.textScalerOf(context).scale(14) >= 20) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(padding: const EdgeInsets.all(4), child: metadata),
+                const SizedBox(height: 4),
+                readout,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: metadata,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 2,
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 250),
+                    child: readout,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TrumpReadout extends StatelessWidget {
+  const _TrumpReadout({
+    required this.loc,
+    required this.suit,
+    required this.pending,
+    required this.reveal,
+    required this.round,
+  });
+
+  final LocalizationService loc;
+  final CardColor? suit;
+  final bool pending;
+  final game.Card? reveal;
+  final int round;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = suit;
+    final card = reveal;
+    final tint = color?.glow ?? (pending ? ArcanaTheme.gold : ArcanaTheme.mist);
+    final state =
+        color?.localized(loc) ??
+        loc.table(pending ? 'trump_pending' : 'no_trump');
+    final detail = switch (card?.type) {
+      null => loc.table('full_deal'),
+      CardType.SHADOW => loc.table('shadow_trump'),
+      CardType.ARCANUM when pending => loc.table('arcanum_trump'),
+      _ => cardLabel(card!, loc),
+    };
+    final text = Theme.of(context).textTheme;
+    Widget? face;
+    if (card != null) {
+      face = CardWidget(card: card, width: 28, height: 42);
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        face = TweenAnimationBuilder<double>(
+          key: ValueKey((round, card.id)),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          tween: Tween(begin: .55, end: 1),
+          builder: (context, opacity, child) =>
+              Opacity(opacity: opacity, child: child),
+          child: face,
+        );
+      }
+    }
+    return Semantics(
+      key: const ValueKey('trump-area'),
+      container: true,
+      child: Tooltip(
+        message: detail,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              tint.withValues(alpha: .13),
+              ArcanaTheme.surface,
+            ),
+            border: Border.all(color: tint.withValues(alpha: .42)),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                if (color != null)
+                  SuitPip(suit: color, color: tint, size: 30)
+                else
+                  Icon(
+                    pending
+                        ? Icons.auto_awesome_outlined
+                        : Icons.remove_circle_outline,
+                    size: 30,
+                    color: tint,
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (color != null)
+                        Text(
+                          loc.translate('trump_label'),
+                          style: text.labelSmall?.copyWith(color: tint),
+                        ),
+                      Text(
+                        state,
+                        style: text.titleSmall?.copyWith(
+                          color: ArcanaTheme.parchment,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (face != null) ...[const SizedBox(width: 6), face],
+              ],
             ),
           ),
-          if (vm.phase == GamePhase.PLAYING ||
-              vm.phase == GamePhase.TRICK_RESOLVING)
-            _MetaLabel(
-              icon: Icons.timelapse,
-              label: loc.table('tricks_left', {'count': vm.tricksRemaining}),
-            ),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _MetaLabel extends StatelessWidget {
-  const _MetaLabel({required this.icon, required this.label, this.suit});
+  const _MetaLabel({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
-  final CardColor? suit;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (suit case final color?)
-          SuitPip(suit: color, color: color.glow, size: 17)
-        else
-          Icon(icon, size: 15, color: ArcanaTheme.gold),
+        Icon(icon, size: 15, color: ArcanaTheme.gold),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
@@ -686,11 +839,13 @@ class _DecisionPanel extends StatelessWidget {
     required this.vm,
     required this.loc,
     required this.short,
+    required this.bidGridHeight,
   });
 
   final GameViewModel vm;
   final LocalizationService loc;
   final bool short;
+  final double bidGridHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -831,7 +986,7 @@ class _DecisionPanel extends StatelessWidget {
           ],
           if (bidding) ...[
             const SizedBox(height: 7),
-            _BidChoices(vm: vm, loc: loc),
+            _BidChoices(vm: vm, loc: loc, gridHeight: bidGridHeight),
           ],
           if (lastTrick != null && resolution == null)
             Align(
@@ -915,60 +1070,67 @@ String _winExplanation(LocalizationService loc, TrickResolution trick) =>
       TrickWinReason.firstShadow => 'first_shadow',
     });
 
+const _bidTargetSize = 48.0;
+const _bidGap = 4.0;
+const _bidRowStride = _bidTargetSize + _bidGap;
+
+int _bidGridRows(int count, double width) {
+  final columns = math.max(1, ((width + _bidGap) / _bidRowStride).floor());
+  return (count / columns).ceil();
+}
+
+double _bidHeightFor(int rows) => rows * _bidRowStride - _bidGap;
+
 class _BidChoices extends StatefulWidget {
-  const _BidChoices({required this.vm, required this.loc});
+  const _BidChoices({
+    required this.vm,
+    required this.loc,
+    required this.gridHeight,
+  });
 
   final GameViewModel vm;
   final LocalizationService loc;
+  final double gridHeight;
 
   @override
   State<_BidChoices> createState() => _BidChoicesState();
 }
 
 class _BidChoicesState extends State<_BidChoices> {
-  final _scroll = ScrollController();
+  static final _bidDigits = RegExp(r'^[0-9]{0,2}$');
+  final _draft = TextEditingController();
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _draft.dispose();
     super.dispose();
+  }
+
+  void _submit(int bid) {
+    _tapFeedback();
+    widget.vm.submitBid(bid);
+  }
+
+  void _setDraft(int bid) {
+    final text = '$bid';
+    _draft.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = widget.loc;
     final vm = widget.vm;
-    final values = List<int>.generate(vm.gameState.round + 1, (index) => index);
-    final legal = vm.bidOptions.toSet();
-    final disabled = values.where((bid) => !legal.contains(bid)).firstOrNull;
-    final buttons = [
-      for (final bid in values)
-        Tooltip(
-          message: loc.table('choose_bid', {'bid': bid}),
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: FilledButton.tonal(
-              key: ValueKey('bid-$bid'),
-              style: FilledButton.styleFrom(
-                padding: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
-                ),
-              ),
-              onPressed: legal.contains(bid)
-                  ? () {
-                      _tapFeedback();
-                      vm.submitBid(bid);
-                    }
-                  : null,
-              child: Text('$bid'),
-            ),
-          ),
-        ),
-    ];
+    final maxBid = vm.gameState.round;
+    final values = List<int>.generate(maxBid + 1, (index) => index);
+    final legal = vm.bidOptions;
+    final disabled = legal.isEmpty
+        ? null
+        : values.where((bid) => !legal.contains(bid)).firstOrNull;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (disabled != null) ...[
           Text(
@@ -981,35 +1143,138 @@ class _BidChoicesState extends State<_BidChoices> {
         ],
         LayoutBuilder(
           builder: (context, area) {
-            if (area.maxWidth >= values.length * 52 - 4 || values.length <= 8) {
-              return Wrap(spacing: 4, runSpacing: 4, children: buttons);
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  loc.table('show_bid_choices'),
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                const SizedBox(height: 3),
-                ScrollConfiguration(
-                  behavior: const _HorizontalScroll(),
-                  child: Scrollbar(
-                    controller: _scroll,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(bottom: 9),
-                      child: Row(spacing: 4, children: buttons),
-                    ),
-                  ),
-                ),
-              ],
+            final height = _bidHeightFor(
+              _bidGridRows(values.length, area.maxWidth),
             );
+            if (height <= widget.gridHeight) {
+              return Wrap(
+                spacing: _bidGap,
+                runSpacing: _bidGap,
+                children: [
+                  for (final bid in values)
+                    Tooltip(
+                      message: loc.table('choose_bid', {'bid': bid}),
+                      child: SizedBox.square(
+                        dimension: _bidTargetSize,
+                        child: FilledButton.tonal(
+                          key: ValueKey('bid-$bid'),
+                          style: FilledButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                          onPressed: legal.contains(bid)
+                              ? () => _submit(bid)
+                              : null,
+                          child: Text('$bid'),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            }
+            return _buildPicker(loc, legal, maxBid);
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildPicker(LocalizationService loc, List<int> legal, int maxBid) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _draft,
+      builder: (context, value, _) {
+        final bid = int.tryParse(value.text);
+        final previous = bid == null
+            ? null
+            : legal.where((option) => option < bid).lastOrNull;
+        final next = bid == null
+            ? legal.firstOrNull
+            : legal.where((option) => option > bid).firstOrNull;
+        final canConfirm = bid != null && legal.contains(bid);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                SizedBox.square(
+                  dimension: _bidTargetSize,
+                  child: IconButton.outlined(
+                    tooltip: loc.table('decrease_bid'),
+                    onPressed: previous == null ? null : () => _setDraft(previous),
+                    icon: const Icon(Icons.remove),
+                  ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _draft,
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
+                    textAlign: TextAlign.center,
+                    inputFormatters: [
+                      TextInputFormatter.withFunction(
+                        (oldValue, newValue) =>
+                            _bidDigits.hasMatch(newValue.text)
+                            ? newValue
+                            : oldValue,
+                      ),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: loc.table('bid_amount'),
+                      hintText: loc.table('bid_range', {'max': maxBid}),
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                SizedBox.square(
+                  dimension: _bidTargetSize,
+                  child: IconButton.outlined(
+                    tooltip: loc.table('increase_bid'),
+                    onPressed: next == null ? null : () => _setDraft(next),
+                    icon: const Icon(Icons.add),
+                  ),
+                ),
+              ],
+            ),
+            if (bid != null && !canConfirm) ...[
+              const SizedBox(height: 6),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  bid > maxBid
+                      ? loc.table('bid_range_error', {'max': maxBid})
+                      : loc.table('bid_unavailable'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: ArcanaTheme.danger,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
+            FilledButton(
+              key: const ValueKey('confirm-bid'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, _bidTargetSize),
+              ),
+              onPressed: canConfirm
+                  ? () {
+                      FocusScope.of(context).unfocus();
+                      _submit(bid);
+                    }
+                  : null,
+              child: Text(
+                bid == null
+                    ? loc.table('confirm_bid')
+                    : loc.table('choose_bid', {'bid': bid}),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

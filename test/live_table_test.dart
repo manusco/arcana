@@ -91,7 +91,7 @@ void main() {
   );
 
   testWidgets(
-    'scroll the maximum classic bid and hand in German on short landscape',
+    'enter a late classic bid and inspect the hand in German on short landscape',
     (tester) async {
       final service = GameService(random: Random(9));
       final vm = GameViewModel(gameService: service);
@@ -115,7 +115,12 @@ void main() {
       expect(find.text('Runde 30 von 30'), findsOneWidget);
       expect(find.text('Kein Trumpf'), findsOneWidget);
       expect(find.text('Deine Hand · 30'), findsOneWidget);
-      final lastBid = find.byKey(const ValueKey('bid-30'));
+      final input = find.byType(TextField);
+      await tester.ensureVisible(input);
+      final bid = vm.bidOptions.last;
+      await tester.enterText(input, '$bid');
+      await tester.pumpAndSettle();
+      final lastBid = find.widgetWithText(FilledButton, '$bid bieten');
       await tester.ensureVisible(lastBid);
       await tester.pumpAndSettle();
       expect(lastBid.hitTestable(), findsOneWidget);
