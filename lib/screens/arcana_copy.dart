@@ -44,6 +44,15 @@ const _copy = <String, (String, String)>{
     'Kürzere Pausen zwischen den Zügen.',
   ),
   'home': ('Back to lobby', 'Zurück zur Lobby'),
+  'saving_match': (
+    'Saving match progress...',
+    'Spielstand wird gespeichert...',
+  ),
+  'retry_save': ('Try saving again', 'Erneut speichern'),
+  'save_unavailable': (
+    'Match storage is unavailable. Recent progress may not be saved.',
+    'Der Spielstand lässt sich gerade nicht speichern. Deine letzten Züge könnten verloren gehen.',
+  ),
   'return_failed': (
     'This match could not be restored. You can start a new one.',
     'Dieses Spiel konnte nicht wiederhergestellt werden. Du kannst ein neues starten.',

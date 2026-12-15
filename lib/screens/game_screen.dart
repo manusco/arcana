@@ -51,8 +51,9 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _openSetup() async {
     if (_openingSetup) return;
-    _openingSetup = true;
     final vm = context.read<GameViewModel>();
+    if (_atTable && vm.checkpointBlocked) return;
+    _openingSetup = true;
     final loc = context.read<LocalizationService>();
     try {
       final replacing = await vm.hasSavedMatch().onError((_, _) => false);
@@ -69,7 +70,7 @@ class _GameScreenState extends State<GameScreen> {
             length: _lastSetup.length,
             fast: vm.fastPace,
           ),
-          replacing: replacing,
+          replacing: replacing || vm.saveUnavailable,
         ),
       );
       if (!mounted || setup == null) return;
@@ -153,6 +154,7 @@ class _GameScreenState extends State<GameScreen> {
 
   void _showHistory({bool withStandings = false}) {
     final vm = context.read<GameViewModel>();
+    if (vm.checkpointBlocked) return;
     final loc = context.read<LocalizationService>();
     showArcanaDialog<void>(
       context,
@@ -181,6 +183,7 @@ class _GameScreenState extends State<GameScreen> {
     final vm = context.watch<GameViewModel>();
     final loc = context.watch<LocalizationService>();
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final checkpointBlocked = _atTable && vm.checkpointBlocked;
 
     final Widget page;
     if (!_atTable) {
@@ -225,21 +228,97 @@ class _GameScreenState extends State<GameScreen> {
         if (!popped && _atTable) _returnToLobby();
       },
       child: Scaffold(
-        body: AnimatedSwitcher(
-          duration: reducedMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 220),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          layoutBuilder: (current, previous) => Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final fading in previous)
-                IgnorePointer(child: ExcludeSemantics(child: fading)),
-              if (current != null) current,
-            ],
-          ),
-          child: page,
+        bottomNavigationBar:
+            !checkpointBlocked && (vm.saveUnavailable || vm.savePending)
+            ? ColoredBox(
+                color: vm.saveUnavailable
+                    ? Theme.of(context).colorScheme.errorContainer
+                    : Theme.of(context).colorScheme.surfaceContainer,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        arcanaCopy(
+                          loc,
+                          vm.saveUnavailable
+                              ? 'save_unavailable'
+                              : 'saving_match',
+                        ),
+                        style: TextStyle(
+                          color: vm.saveUnavailable
+                              ? Theme.of(context).colorScheme.onErrorContainer
+                              : Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Offstage(
+              offstage: checkpointBlocked,
+              child: ExcludeFocus(
+                excluding: checkpointBlocked,
+                child: AnimatedSwitcher(
+                  duration: reducedMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final fading in previous)
+                        IgnorePointer(child: ExcludeSemantics(child: fading)),
+                      if (current != null) current,
+                    ],
+                  ),
+                  child: page,
+                ),
+              ),
+            ),
+            if (checkpointBlocked)
+              Center(
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            arcanaCopy(
+                              loc,
+                              vm.savePending
+                                  ? 'saving_match'
+                                  : 'save_unavailable',
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (!vm.savePending)
+                          FilledButton(
+                            onPressed: vm.retryCheckpoint,
+                            child: Text(arcanaCopy(loc, 'retry_save')),
+                          ),
+                        TextButton(
+                          onPressed: _returnToLobby,
+                          child: Text(arcanaCopy(loc, 'home')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

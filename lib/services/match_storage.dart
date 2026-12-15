@@ -3,23 +3,23 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/card.dart';
 import '../models/enums.dart';
 import '../models/game_state.dart';
 import '../models/player.dart';
 import 'game_service.dart';
+import 'match_storage_native.dart'
+    if (dart.library.js_interop) 'match_storage_web.dart';
 
 class MatchStorage {
   static const _key = 'arcana_match_v1';
-  static Future<void>? _pending;
+  static Future<bool>? _pending;
 
   Future<MatchSnapshot?> read() async {
     await _pending;
+    final value = await readStoredMatch(_key);
     try {
-      final preferences = await SharedPreferences.getInstance();
-      final value = preferences.getString(_key);
       return value == null
           ? null
           : MatchSnapshot.fromJson(jsonDecode(value) as Map<String, dynamic>);
@@ -29,22 +29,19 @@ class MatchStorage {
     }
   }
 
-  void save(MatchSnapshot snapshot) {
-    final value = jsonEncode(snapshot.toJson());
-    _write((preferences) => preferences.setString(_key, value));
-  }
+  Future<bool> save(MatchSnapshot snapshot) =>
+      _write(jsonEncode(snapshot.toJson()));
 
-  void clear() => _write((preferences) => preferences.remove(_key));
+  Future<bool> clear() => _write(null);
 
-  void _write(Future<bool> Function(SharedPreferences) operation) {
+  Future<bool> _write(String? value) {
     final update = (_pending ?? Future<void>.value()).then((_) async {
       try {
-        final preferences = await SharedPreferences.getInstance();
-        if (!await operation(preferences)) {
-          debugPrint('Could not update Arcana save.');
-        }
+        await writeStoredMatch(_key, value);
+        return true;
       } catch (error) {
         debugPrint('Could not update Arcana save: $error');
+        return false;
       }
     });
     _pending = update;
@@ -53,6 +50,7 @@ class MatchStorage {
         if (identical(_pending, update)) _pending = null;
       }),
     );
+    return update;
   }
 }
 

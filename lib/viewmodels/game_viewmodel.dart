@@ -21,9 +21,21 @@ class GameViewModel extends ChangeNotifier {
   final MatchStorage _storage = MatchStorage();
   LocalizationService? _localizationService;
   Timer? _timer;
+  Timer? _pendingNotice;
+  VoidCallback? _afterCheckpoint;
   bool _disposed = false;
   bool _tableActive = true;
+  bool _saveUnavailable = false;
+  int _pendingCheckpoints = 0;
   int _revision = 0;
+
+  bool get saveUnavailable => _saveUnavailable;
+  bool get savePending => _pendingCheckpoints > 0;
+  bool get checkpointBlocked => kIsWeb && (savePending || saveUnavailable);
+
+  void retryCheckpoint() {
+    if (saveUnavailable && !savePending) _publish();
+  }
 
   GamePhase _phase = GamePhase.SETUP;
   GamePhase get phase => _phase;
@@ -56,7 +68,7 @@ class GameViewModel extends ChangeNotifier {
   bool _fastPace = false;
   bool get fastPace => _fastPace;
   void setFastPace(bool fast) {
-    if (_fastPace == fast) return;
+    if (_fastPace == fast || (_inProgress && checkpointBlocked)) return;
     _fastPace = fast;
     if (fast && _timer != null) {
       _resumeTurn();
@@ -138,7 +150,20 @@ class GameViewModel extends ChangeNotifier {
       startGame(playerCount, username, length ?? _matchLength);
 
   Future<bool> hasSavedMatch() async =>
-      _inProgress || await _storage.read() != null;
+      _inProgress || await _readCheckpoint() != null;
+
+  Future<MatchSnapshot?> _readCheckpoint() async {
+    try {
+      return await _storage.read();
+    } catch (error) {
+      debugPrint('Could not read Arcana match storage: $error');
+      if (!_disposed && !_saveUnavailable) {
+        _saveUnavailable = true;
+        notifyListeners();
+      }
+      return null;
+    }
+  }
 
   Future<bool> resumeMatch() async {
     if (_inProgress) {
@@ -146,7 +171,7 @@ class GameViewModel extends ChangeNotifier {
       return true;
     }
     final revision = _revision;
-    final saved = await _storage.read();
+    final saved = await _readCheckpoint();
     if (_disposed || revision != _revision || saved == null) return false;
     _cancelPending();
     _tableActive = true;
@@ -181,6 +206,7 @@ class GameViewModel extends ChangeNotifier {
 
   void setTrumpColor(CardColor color) {
     if (!_tableActive ||
+        checkpointBlocked ||
         _phase != GamePhase.SETUP ||
         gameState.players.isEmpty ||
         gameState.trumpCard?.type != CardType.ARCANUM ||
@@ -222,7 +248,10 @@ class GameViewModel extends ChangeNotifier {
   }
 
   void submitBid(int bid) {
-    if (_tableActive && _phase == GamePhase.BIDDING && _isHumanTurn) {
+    if (_tableActive &&
+        !checkpointBlocked &&
+        _phase == GamePhase.BIDDING &&
+        _isHumanTurn) {
       _submitBid(bid);
     }
   }
@@ -243,6 +272,7 @@ class GameViewModel extends ChangeNotifier {
 
   bool canHumanPlay(Card card) =>
       _tableActive &&
+      !checkpointBlocked &&
       _phase == GamePhase.PLAYING &&
       _isHumanTurn &&
       _gameService.isValidMove(gameState.currentPlayer, card);
@@ -274,7 +304,8 @@ class GameViewModel extends ChangeNotifier {
   }
 
   void continueRound() {
-    if (!_tableActive || _phase != GamePhase.ROUND_OVER) return;
+    if (!_tableActive || checkpointBlocked || _phase != GamePhase.ROUND_OVER)
+      return;
     if (gameState.round < totalRounds) {
       _gameService.nextRound();
       _beginRound();
@@ -309,19 +340,47 @@ class GameViewModel extends ChangeNotifier {
   void _publish() {
     if (_disposed) return;
     if (_inProgress) {
-      _storage.save(
-        MatchSnapshot(
-          gameState: gameState,
-          phase: _phase,
-          length: _matchLength,
-          username: _username,
-          fastPace: _fastPace,
+      _trackCheckpoint(
+        _storage.save(
+          MatchSnapshot(
+            gameState: gameState,
+            phase: _phase,
+            length: _matchLength,
+            username: _username,
+            fastPace: _fastPace,
+          ),
         ),
       );
     } else if (_phase == GamePhase.GAME_OVER) {
-      _storage.clear();
+      _trackCheckpoint(_storage.clear());
     }
-    notifyListeners();
+    if (!kIsWeb || !savePending) notifyListeners();
+  }
+
+  void _trackCheckpoint(Future<bool> checkpoint) {
+    if (kIsWeb && !savePending) {
+      // Short writes leave the last committed table rendered until completion.
+      _pendingNotice = Timer(const Duration(milliseconds: 120), () {
+        if (!_disposed && savePending) notifyListeners();
+      });
+    }
+    _pendingCheckpoints++;
+    unawaited(
+      checkpoint.then((saved) {
+        _pendingCheckpoints--;
+        if (_disposed) return;
+        if (!savePending) _pendingNotice?.cancel();
+        if (_saveUnavailable != !saved || !savePending) {
+          _saveUnavailable = !saved;
+          notifyListeners();
+        }
+        if (!checkpointBlocked && _tableActive) {
+          final start = _afterCheckpoint;
+          _afterCheckpoint = null;
+          start?.call();
+        }
+      }),
+    );
   }
 
   void _schedule(
@@ -330,21 +389,32 @@ class GameViewModel extends ChangeNotifier {
     required int fast,
   }) {
     _timer?.cancel();
-    _timer = Timer(Duration(milliseconds: _fastPace ? fast : normal), () {
-      _timer = null;
-      if (!_disposed && _tableActive) action();
-    });
+    _timer = null;
+    void start() {
+      _timer = Timer(Duration(milliseconds: _fastPace ? fast : normal), () {
+        _timer = null;
+        if (!_disposed && _tableActive) action();
+      });
+    }
+
+    if (kIsWeb) {
+      _afterCheckpoint = start;
+    } else {
+      start();
+    }
   }
 
   void _cancelPending() {
     _revision++;
     _timer?.cancel();
     _timer = null;
+    _afterCheckpoint = null;
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _pendingNotice?.cancel();
     _cancelPending();
     super.dispose();
   }
