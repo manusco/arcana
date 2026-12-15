@@ -1,50 +1,39 @@
-name: Build and Deploy Arcana to All-Inkl
+name: Transfer Arcana web release to All-Inkl
 
 on:
-  push:
-    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      artifact_commit:
+        description: Commit SHA of the locally built web release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arcana-production
+  cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  ftp-transfer:
     runs-on: ubuntu-latest
     steps:
-    - name: 🚚 Get latest code
-      uses: actions/checkout@v4
+      - name: Check out prebuilt web files
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.artifact_commit }}
+          persist-credentials: false
 
-    - name: ⚡ Setup Flutter
-      uses: subosito/flutter-action@v2
-      with:
-        channel: 'stable'
-
-    - name: 📦 Install Dependencies
-      run: flutter pub get
-
-    - name: 🏗️ Build Project
-      run: flutter build web --release --base-href /
-
-    - name: Version web entry points
-      run: |
-        asset_revision=$(cd build/web && find assets -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
-        asset_root="assets-$asset_revision"
-        mkdir "build/web/$asset_root"
-        cp -R build/web/assets "build/web/$asset_root/"
-        sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?rev=$GITHUB_SHA\"|" build/web/index.html
-        sed -i "s|\"mainJsPath\":\"main.dart.js\"|\"mainJsPath\":\"main.dart.js?rev=$GITHUB_SHA\"|" build/web/flutter_bootstrap.js
-        sed -i "s|^_flutter\.loader\.load({$|_flutter.loader.load({ config: { assetBase: \"/$asset_root/\" },|" build/web/flutter_bootstrap.js
-        grep -Fq "flutter_bootstrap.js?rev=$GITHUB_SHA" build/web/index.html
-        grep -Fq "main.dart.js?rev=$GITHUB_SHA" build/web/flutter_bootstrap.js
-        grep -Fq "assetBase: \"/$asset_root/\"" build/web/flutter_bootstrap.js
-        test -f "build/web/$asset_root/assets/FontManifest.json"
-        test -f build/web/.htaccess
-
-    - name: 📂 Sync files (The Safe Way)
-      uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-      with:
-        server: ${{ secrets.FTP_SERVER }}
-        username: ${{ secrets.FTP_USERNAME }}
-        password: ${{ secrets.FTP_PASSWORD }}
-        local-dir: ./build/web/
-        server-dir: /arcana/
-        exclude: |
-          **/.git*
-          **/.git*/**
+      - name: Transfer web files by FTP
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./web-release/
+          server-dir: /arcana/
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
