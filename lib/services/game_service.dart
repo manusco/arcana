@@ -1,204 +1,250 @@
 import 'dart:math';
+
 import '../models/card.dart';
 import '../models/enums.dart';
 import '../models/game_state.dart';
 import '../models/player.dart';
 
 class GameService {
-  final GameState _gameState = GameState();
-  final Random _random = Random();
+  GameService({Random? random, GameState? restoredState})
+    : _random = random ?? Random(),
+      gameState = restoredState ?? GameState();
 
-  GameState get gameState => _gameState;
+  final GameState gameState;
+  final Random _random;
 
-  // Initialize Game
+  static int roundsFor(int playerCount, MatchLength length) =>
+      length == MatchLength.quick ? 5 : 60 ~/ playerCount;
+
   void initGame(List<Player> players) {
-    _gameState.players = players;
-    _gameState.round = 1;
-    _gameState.dealerIndex = 0;
-    _gameState.currentPlayerIndex = 0; // Left of dealer starts
-    // In Wizard, player to the left of dealer starts bidding/play
-    _gameState.currentPlayerIndex = (_gameState.dealerIndex + 1) % _gameState.players.length;
+    gameState
+      ..players = players
+      ..round = 1
+      ..dealerIndex = 0
+      ..currentPlayerIndex = 1 % players.length;
+    gameState.matchResults.clear();
   }
 
-  // Generate 60-card Deck
-  List<Card> _generateDeck() {
-    List<Card> deck = [];
-    
-    // 1. Number Cards (1-13 in 4 colors)
-    for (var color in [CardColor.BLOOD, CardColor.SPIRIT, CardColor.NATURE, CardColor.LIGHT]) {
-      for (int i = 1; i <= 13; i++) {
-        deck.add(Card(
+  static List<Card> createDeck() => [
+    for (final suit in CardColor.values.where((suit) => suit != CardColor.NONE))
+      for (var rank = 1; rank <= 13; rank++)
+        Card(
           type: CardType.NUMBER,
-          color: color,
-          value: i,
-          id: "${color.name}_$i",
-          imageAssetPath: "assets/cards/${color.name.toLowerCase()}_$i.png",
-        ));
-      }
-    }
-
-    // 2. Arcanums (4)
-    for (int i = 0; i < 4; i++) {
-      deck.add(Card(
+          color: suit,
+          value: rank,
+          id: '${suit.name}_$rank',
+          imageAssetPath: 'assets/cards/${suit.name.toLowerCase()}_$rank.png',
+        ),
+    for (var copy = 0; copy < 4; copy++)
+      Card(
         type: CardType.ARCANUM,
         color: CardColor.NONE,
-        value: 14, // High value for sorting
-        id: "ARCANUM_$i",
-        imageAssetPath: "assets/cards/arcanum.png",
-      ));
-    }
-
-    // 3. Shadows (4)
-    for (int i = 0; i < 4; i++) {
-      deck.add(Card(
+        value: 14,
+        id: 'ARCANUM_$copy',
+        imageAssetPath: 'assets/cards/arcanum.png',
+      ),
+    for (var copy = 0; copy < 4; copy++)
+      Card(
         type: CardType.SHADOW,
         color: CardColor.NONE,
-        value: 0, // Low value
-        id: "SHADOW_$i",
-        imageAssetPath: "assets/cards/shadow.png",
-      ));
-    }
-
-    return deck;
-  }
+        id: 'SHADOW_$copy',
+        imageAssetPath: 'assets/cards/shadow.png',
+      ),
+  ];
 
   void startRound() {
-    // 1. Reset Round State
-    for (var p in _gameState.players) {
-      p.resetRound();
+    final deck = createDeck()..shuffle(_random);
+    if (gameState.round * gameState.players.length > deck.length) {
+      throw StateError('Insufficient cards for round ${gameState.round}.');
     }
-    _gameState.currentTrick = [];
-    _gameState.deck = _generateDeck();
-    _gameState.deck.shuffle(_random);
 
-    // 2. Deal Cards
-    int cardsToDeal = _gameState.round;
-    int totalPlayers = _gameState.players.length;
-    
-    // QA-01: Check if we have enough cards (60 max)
-    if (cardsToDeal * totalPlayers > 60) {
-      throw Exception("Insufficient cards for round ${_gameState.round} with $totalPlayers players.");
+    gameState
+      ..currentTrick.clear()
+      ..completedTricks.clear()
+      ..deck = deck;
+    for (final player in gameState.players) {
+      player.resetRound();
     }
-    
-    for (int i = 0; i < cardsToDeal; i++) {
-      for (var player in _gameState.players) {
-        if (_gameState.deck.isNotEmpty) {
-          player.hand.add(_gameState.deck.removeLast());
-        }
+    for (var index = 0; index < gameState.round; index++) {
+      for (final player in gameState.players) {
+        player.hand.add(deck.removeLast());
       }
     }
-    
-    // Sort hands for better UX
-    for (var player in _gameState.players) {
-      player.hand.sort((a, b) {
-        if (a.type != b.type) return a.type.index.compareTo(b.type.index);
-        if (a.color != b.color) return a.color.index.compareTo(b.color.index);
-        return a.value.compareTo(b.value);
+    for (final player in gameState.players) {
+      player.hand.sort((left, right) {
+        if (left.type != right.type) {
+          return left.type.index.compareTo(right.type.index);
+        }
+        if (left.color != right.color) {
+          return left.color.index.compareTo(right.color.index);
+        }
+        return left.value.compareTo(right.value);
       });
     }
 
-    // 3. Determine Trump
-    if (_gameState.deck.isNotEmpty) {
-      Card trumpCard = _gameState.deck.removeLast();
-      _gameState.trumpCard = trumpCard;
-      
-      if (trumpCard.type == CardType.ARCANUM) {
-        // Dealer chooses trump color. 
-        // For now, if dealer is bot, pick random or logic. If human, wait for input.
-        // We'll set to NONE momentarily and let ViewModel handle the interaction.
-        _gameState.trumpColor = null; // Needs input
-      } else if (trumpCard.type == CardType.SHADOW) {
-        _gameState.trumpColor = CardColor.NONE;
-      } else {
-        _gameState.trumpColor = trumpCard.color;
+    final reveal = deck.isEmpty ? null : deck.removeLast();
+    gameState
+      ..trumpCard = reveal
+      ..trumpColor = switch (reveal?.type) {
+        CardType.ARCANUM => null,
+        CardType.NUMBER => reveal!.color,
+        _ => CardColor.NONE,
       }
-    } else {
-      // Last round, no cards left -> No trump
-      _gameState.trumpCard = null;
-      _gameState.trumpColor = CardColor.NONE;
-    }
-
-    // Set starting player (left of dealer)
-    _gameState.currentPlayerIndex = (_gameState.dealerIndex + 1) % _gameState.players.length;
+      ..currentPlayerIndex =
+          (gameState.dealerIndex + 1) % gameState.players.length;
   }
 
-  // Check if a move is valid
-  bool isValidMove(Player player, Card card) {
-    // QA-02: If trump is needed (ARCANUM turned up) but not yet chosen, move is invalid
-    if (_gameState.trumpCard?.type == CardType.ARCANUM && _gameState.trumpColor == null) {
-      return false;
+  List<int> legalBids() {
+    final current = gameState.currentPlayer;
+    if (current.hasBid || gameState.trumpColor == null) return const [];
+    int? excluded;
+    if (gameState.currentPlayerIndex == gameState.dealerIndex) {
+      final declared = gameState.players.fold<int>(
+        0,
+        (sum, player) => sum + (player.hasBid ? player.predictedTricks : 0),
+      );
+      excluded = gameState.round - declared;
     }
+    return [
+      for (var bid = 0; bid <= gameState.round; bid++)
+        if (bid != excluded) bid,
+    ];
+  }
 
-    if (_gameState.currentTrick.isEmpty) return true; // Lead any card
-
-    CardColor? leadColor = _gameState.leadColor;
-    
-    // Arcanum and Shadow always valid
-    if (card.type == CardType.ARCANUM || card.type == CardType.SHADOW) return true;
-
-    // If lead color exists (not Jester led or first card was Jester)
-    if (leadColor != null && leadColor != CardColor.NONE) {
-      // Must follow suit if possible
-      bool hasLeadColor = player.hand.any((c) => c.color == leadColor && c.type == CardType.NUMBER);
-      if (hasLeadColor) {
-        if (card.color == leadColor) return true;
-        return false; // Must play lead color
-      }
+  bool submitBid(int bid) {
+    if (!legalBids().contains(bid)) return false;
+    gameState.currentPlayer
+      ..predictedTricks = bid
+      ..hasBid = true;
+    if (gameState.currentPlayerIndex != gameState.dealerIndex) {
+      gameState.currentPlayerIndex =
+          (gameState.currentPlayerIndex + 1) % gameState.players.length;
+    } else {
+      gameState.currentPlayerIndex =
+          (gameState.dealerIndex + 1) % gameState.players.length;
     }
-
-    // If don't have lead color, can play anything
     return true;
+  }
+
+  static CardColor? requiredFollowSuit(GameState state, Player player) {
+    final lead = state.leadColor;
+    if (lead == null || lead == CardColor.NONE) return null;
+    return player.hand.any((card) => card.color == lead) ? lead : null;
+  }
+
+  static bool followsSuit(GameState state, Player player, Card card) {
+    if (card.type != CardType.NUMBER) return true;
+    final required = requiredFollowSuit(state, player);
+    return required == null || card.color == required;
+  }
+
+  bool isValidMove(Player player, Card card) {
+    return gameState.trumpColor != null &&
+        gameState.currentTrick.length < gameState.players.length &&
+        identical(gameState.currentPlayer, player) &&
+        player.hasBid &&
+        player.hand.contains(card) &&
+        followsSuit(gameState, player, card);
   }
 
   void playCard(Player player, Card card) {
     if (!isValidMove(player, card)) {
-      throw StateError("Invalid move: ${card.id} cannot be played now (check trump color selection).");
+      throw StateError('Invalid move: ${card.id}.');
     }
     player.hand.remove(card);
-    _gameState.currentTrick.add(PlayedCard(card: card, playerId: player.id));
-    
-    // Move to next player
-    _gameState.currentPlayerIndex = (_gameState.currentPlayerIndex + 1) % _gameState.players.length;
+    gameState.currentTrick.add(PlayedCard(card: card, playerId: player.id));
+    if (gameState.currentTrick.length < gameState.players.length) {
+      gameState.currentPlayerIndex =
+          (gameState.currentPlayerIndex + 1) % gameState.players.length;
+    }
+  }
+
+  static PlayedCard? winningCard(GameState state) {
+    if (state.currentTrick.isEmpty) return null;
+    return state.currentTrick.reduce(
+      (current, challenger) =>
+          challenger.card.beats(current.card, state.trumpColor, state.leadColor)
+          ? challenger
+          : current,
+    );
+  }
+
+  static TrickResolution describeTrick(GameState state) {
+    final winner = winningCard(state);
+    if (winner == null) throw StateError('Cannot resolve an empty trick.');
+    final reason = switch (winner.card.type) {
+      CardType.ARCANUM => TrickWinReason.firstArcanum,
+      CardType.SHADOW => TrickWinReason.firstShadow,
+      CardType.NUMBER =>
+        winner.card.isTrump(state.trumpColor)
+            ? TrickWinReason.highestTrump
+            : TrickWinReason.highestLead,
+    };
+    return TrickResolution(
+      winner: winner,
+      reason: reason,
+      cards: state.currentTrick,
+    );
   }
 
   Player evaluateTrickWinner() {
-    if (_gameState.currentTrick.isEmpty) throw Exception("Empty trick");
-
-    PlayedCard winningCard = _gameState.currentTrick[0];
-    CardColor? leadColor = _gameState.leadColor; // Determine lead color from the trick itself
-
-    for (int i = 1; i < _gameState.currentTrick.length; i++) {
-      PlayedCard challenger = _gameState.currentTrick[i];
-      if (challenger.card.beats(winningCard.card, _gameState.trumpColor, leadColor)) {
-        winningCard = challenger;
-      }
-    }
-
-    return _gameState.players.firstWhere((p) => p.id == winningCard.playerId);
+    final winner = describeTrick(gameState);
+    return gameState.players.firstWhere(
+      (player) => player.id == winner.winnerId,
+    );
   }
 
-  void finishTrick(Player winner) {
-    winner.wonTricks++;
-    _gameState.currentTrick.clear();
-    // Winner starts next trick
-    _gameState.currentPlayerIndex = _gameState.players.indexOf(winner);
+  TrickResolution finishTrick() {
+    if (gameState.currentTrick.length != gameState.players.length) {
+      throw StateError('Cannot finish an incomplete trick.');
+    }
+    final trick = describeTrick(gameState);
+    final winnerIndex = gameState.players.indexWhere(
+      (player) => player.id == trick.winnerId,
+    );
+    gameState.players[winnerIndex].wonTricks++;
+    gameState
+      ..completedTricks.add(trick)
+      ..currentTrick.clear()
+      ..currentPlayerIndex = winnerIndex;
+    return trick;
   }
 
-  void finishRound() {
-    for (var player in _gameState.players) {
-      int diff = (player.predictedTricks - player.wonTricks).abs();
-      int roundScore = 0;
-      if (diff == 0) {
-        roundScore = 20 + (10 * player.wonTricks);
-      } else {
-        roundScore = -(10 * diff);
-      }
-      player.score += roundScore;
-      player.scoreHistory.add(player.score); // Track cumulative score
+  static int roundScore(int predicted, int won) {
+    final difference = (predicted - won).abs();
+    return difference == 0 ? 20 + 10 * won : -10 * difference;
+  }
+
+  RoundResult finishRound() {
+    if (gameState.completedTricks.length != gameState.round ||
+        gameState.matchResults.length >= gameState.round) {
+      throw StateError('Cannot score this round.');
     }
-    
-    // Prepare next round
-    _gameState.round++;
-    _gameState.dealerIndex = (_gameState.dealerIndex + 1) % _gameState.players.length;
+    final scores = <RoundPlayerResult>[];
+    for (final player in gameState.players) {
+      final delta = roundScore(player.predictedTricks, player.wonTricks);
+      player.score += delta;
+      player.scoreHistory.add(player.score);
+      scores.add(
+        RoundPlayerResult(
+          playerId: player.id,
+          playerName: player.name,
+          predicted: player.predictedTricks,
+          won: player.wonTricks,
+          delta: delta,
+          total: player.score,
+        ),
+      );
+    }
+    final result = RoundResult(round: gameState.round, scores: scores);
+    gameState.matchResults.add(result);
+    return result;
+  }
+
+  void nextRound() {
+    gameState.round++;
+    gameState.dealerIndex =
+        (gameState.dealerIndex + 1) % gameState.players.length;
+    startRound();
   }
 }

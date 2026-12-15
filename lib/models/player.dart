@@ -7,6 +7,7 @@ abstract class Player {
   String name;
   List<Card> hand = [];
   int predictedTricks = 0;
+  bool hasBid = false;
   int wonTricks = 0;
   int score = 0;
   List<int> scoreHistory = [];
@@ -19,12 +20,14 @@ abstract class Player {
   void resetRound() {
     hand.clear();
     predictedTricks = 0;
+    hasBid = false;
     wonTricks = 0;
   }
 }
 
 class HumanPlayer extends Player {
-  HumanPlayer({required String id, required String name}) : super(id: id, name: name);
+  HumanPlayer({required String id, required String name})
+    : super(id: id, name: name);
 
   @override
   Future<int> makePrediction(GameState gameState) {
@@ -39,10 +42,10 @@ class HumanPlayer extends Player {
 
 class BotPlayer extends Player {
   final double riskFactor; // -0.5 (cautious) to +0.5 (risky)
-  final int skillLevel;    // 1 (basic) to 3 (expert)
+  final int skillLevel; // 1 (basic) to 3 (expert)
 
   BotPlayer({
-    required String id, 
+    required String id,
     required String name,
     this.riskFactor = 0.0,
     this.skillLevel = 2,
@@ -55,7 +58,8 @@ class BotPlayer extends Player {
     for (var card in hand) {
       if (card.type == CardType.ARCANUM) {
         prediction++;
-      } else if (card.type == CardType.NUMBER && (card.value == 13 || card.value == 12)) {
+      } else if (card.type == CardType.NUMBER &&
+          (card.value == 13 || card.value == 12)) {
         // Kings and Aces
         prediction++;
       }

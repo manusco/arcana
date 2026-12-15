@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 - 2026-12-15
+
+- Redesigned the lobby, card faces, table, and results for desktop and portrait screens.
+- Added a five-round match, a choice of play pace, a guided first hand, and a live prophecy tracker.
+- Added local match saves and a return-to-table option.
+- Added controls to review tricks, read scoring feedback, and move to the next round at your own pace.
+
+
 ## 1.1.0 - 2026-07-11
 
 First-principles audit pass. Findings in `docs/AUDIT_FINDINGS.md`. The trick engine and scoring were already correct; this pass closed the learning loop, added the missing end-of-game experience, and cleaned up copy, config, and a third-party request.
