@@ -24,10 +24,17 @@ jobs:
 
     - name: Version web entry points
       run: |
+        asset_revision=$(cd build/web && find assets -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+        asset_root="assets-$asset_revision"
+        mkdir "build/web/$asset_root"
+        cp -R build/web/assets "build/web/$asset_root/"
         sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?rev=$GITHUB_SHA\"|" build/web/index.html
         sed -i "s|\"mainJsPath\":\"main.dart.js\"|\"mainJsPath\":\"main.dart.js?rev=$GITHUB_SHA\"|" build/web/flutter_bootstrap.js
+        sed -i "s|^_flutter\.loader\.load({$|_flutter.loader.load({ config: { assetBase: \"/$asset_root/\" },|" build/web/flutter_bootstrap.js
         grep -Fq "flutter_bootstrap.js?rev=$GITHUB_SHA" build/web/index.html
         grep -Fq "main.dart.js?rev=$GITHUB_SHA" build/web/flutter_bootstrap.js
+        grep -Fq "assetBase: \"/$asset_root/\"" build/web/flutter_bootstrap.js
+        test -f "build/web/$asset_root/assets/FontManifest.json"
         test -f build/web/.htaccess
 
     - name: 📂 Sync files (The Safe Way)
