@@ -360,7 +360,7 @@ class GameViewModel extends ChangeNotifier {
   void _trackCheckpoint(Future<bool> checkpoint) {
     if (kIsWeb && !savePending) {
       // Short writes leave the last committed table rendered until completion.
-      _pendingNotice = Timer(const Duration(milliseconds: 120), () {
+      _pendingNotice = Timer(const Duration(milliseconds: 300), () {
         if (!_disposed && savePending) notifyListeners();
       });
     }
