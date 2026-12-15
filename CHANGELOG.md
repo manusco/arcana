@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2 - 2026-12-16
+
+- Showed bid numbers directly where they fit. On smaller screens, grouped them by range and kept the highest bid visible.
+
 ## 1.2.1 - 2026-12-16
 
 - Gave trump its own panel with a larger suit symbol and the revealed card.

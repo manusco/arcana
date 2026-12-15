@@ -3,8 +3,10 @@ import 'dart:math';
 import 'package:arcana/models/enums.dart';
 import 'package:arcana/services/game_service.dart';
 import 'package:arcana/services/localization_service.dart';
+import 'package:arcana/theme/arcana_theme.dart';
 import 'package:arcana/viewmodels/game_viewmodel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,7 +20,7 @@ void main() {
   ) async {
     final (vm, loc) = await openBid(tester, 15, const Size(390, 844));
     final first = find.byKey(const ValueKey('bid-0'));
-    final seventh = find.byKey(const ValueKey('bid-6'));
+    final seventh = find.byKey(const ValueKey('bid-7'));
     final last = find.byKey(const ValueKey('bid-15'));
 
     expect(first.hitTestable(), findsOneWidget);
@@ -51,92 +53,146 @@ void main() {
     await closeTable(tester, vm, loc);
   });
 
-  testWidgets('a narrow late bid adjusts and awaits explicit confirmation', (
+  testWidgets('a 390-pixel phone shows all 31 targets and bids 30 in one tap', (
     tester,
   ) async {
-    final (vm, loc) = await openBid(tester, 30, const Size(320, 640));
-    final field = find.byType(TextField);
-    final confirm = find.byKey(const ValueKey('confirm-bid'));
-    final plus = find.byTooltip('Increase bid');
-    final minus = find.byTooltip('Decrease bid');
-    final legal = vm.bidOptions;
-    final forbidden = List.generate(
-      31,
-      (index) => index,
-    ).firstWhere((value) => !legal.contains(value));
-
+    final (vm, loc) = await openBid(tester, 30, const Size(390, 844));
+    final handTop = tester.getTopLeft(find.text('Your hand · 30')).dy;
+    for (var bid = 0; bid <= 30; bid++) {
+      final button = find.byKey(ValueKey('bid-$bid'));
+      expect(button, findsOneWidget);
+      final rect = tester.getRect(button);
+      expect(rect.height, greaterThanOrEqualTo(44));
+      expect(rect.width, greaterThanOrEqualTo(44));
+      expect(rect.right, lessThanOrEqualTo(390));
+      expect(rect.bottom, lessThan(handTop));
+    }
+    expect(find.byType(TextField), findsNothing);
     expect(horizontalPanels(), findsOneWidget);
-    expect(find.text('Your hand · 30').hitTestable(), findsOneWidget);
-    expect(find.textContaining('A bid of $forbidden'), findsOneWidget);
 
-    await tester.ensureVisible(field);
-    await tester.tap(plus);
+    await tester.tap(find.byKey(const ValueKey('bid-30')));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).controller!.text, '${legal.first}');
-    await tester.tap(plus);
-    await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).controller!.text, '${legal[1]}');
-    await tester.tap(minus);
-    await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).controller!.text, '${legal.first}');
-    expect(vm.gameState.players.first.hasBid, isFalse);
-
-    await tester.enterText(field, '$forbidden');
-    await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
-    expect(find.text('That bid is unavailable.'), findsOneWidget);
-
-    await tester.enterText(field, '31');
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a number from 0 to 30.'), findsOneWidget);
-    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
-
-    final chosen = legal.last;
-    await tester.enterText(field, '$chosen');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(vm.gameState.players.first.hasBid, isFalse);
-    await tester.ensureVisible(confirm);
-    await tester.tap(confirm);
-    await tester.pumpAndSettle();
-    expect(vm.gameState.players.first.predictedTricks, chosen);
+    expect(vm.gameState.players.first.predictedTricks, 30);
     expect(vm.gameState.players.first.hasBid, isTrue);
     expect(tester.takeException(), isNull);
-
     await closeTable(tester, vm, loc);
   });
 
-  testWidgets('large German text can edit a late bid with the keyboard open', (
+  testWidgets(
+    'a tight phone exposes the maximum directly and other bids by range',
+    (tester) async {
+      final (vm, loc) = await openBid(tester, 30, const Size(320, 640));
+      final maximum = find.byKey(const ValueKey('bid-30'));
+      final range = find.byKey(const ValueKey('bid-range-20'));
+      final chosen = vm.bidOptions.firstWhere(
+        (value) => value >= 20 && value < 30,
+      );
+
+      expect(maximum, findsOneWidget);
+      expect(tester.widget<FilledButton>(maximum).onPressed, isNotNull);
+      expect(
+        maximum.hitTestable(),
+        findsOneWidget,
+        reason:
+            'Max at ${tester.getRect(maximum)} hand at ${tester.getRect(find.text('Your hand · 30'))}',
+      );
+      expect(range.hitTestable(), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(horizontalPanels(), findsOneWidget);
+      expect(find.text('Your hand · 30').hitTestable(), findsOneWidget);
+
+      await tester.tap(range);
+      await tester.pumpAndSettle();
+      expect(vm.gameState.players.first.hasBid, isFalse);
+      final number = find.byKey(ValueKey('bid-$chosen'));
+      expect(number.hitTestable(), findsOneWidget);
+      await tester.tap(number);
+      await tester.pumpAndSettle();
+      expect(vm.gameState.players.first.predictedTricks, chosen);
+      expect(vm.gameState.players.first.hasBid, isTrue);
+      expect(tester.takeException(), isNull);
+      await closeTable(tester, vm, loc);
+    },
+  );
+
+  testWidgets('large German text keeps the restricted number disabled', (
     tester,
   ) async {
     final (vm, loc) = await openBid(
       tester,
       30,
-      const Size(360, 780),
+      const Size(320, 640),
       locale: 'de',
-      textScale: 1.5,
+      textScale: 2,
     );
-    final field = find.byType(TextField);
-    final confirm = find.byKey(const ValueKey('confirm-bid'));
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    addTearDown(tester.view.resetViewInsets);
+    final forbidden = List.generate(
+      31,
+      (index) => index,
+    ).firstWhere((value) => !vm.bidOptions.contains(value));
+    final start = (forbidden ~/ 10) * 10;
+    if (forbidden < 30) {
+      final range = find.byKey(ValueKey('bid-range-$start'));
+      await tester.ensureVisible(range);
+      await tester.tap(range);
+      await tester.pumpAndSettle();
+    }
 
-    await tester.ensureVisible(field);
-    await tester.enterText(field, '${vm.bidOptions.last}');
-    await tester.pumpAndSettle();
-
-    expect(find.byTooltip('Gebot erhöhen'), findsOneWidget);
-    expect(find.text('${vm.bidOptions.last} bieten'), findsOneWidget);
-    expect(
-      tester.getBottomLeft(find.text('Deine Hand · 30')).dy,
-      lessThan(480),
-    );
+    expect(find.textContaining('Mit $forbidden wäre'), findsOneWidget);
+    final disabled = find.byKey(ValueKey('bid-$forbidden'));
+    expect(tester.widget<FilledButton>(disabled).onPressed, isNull);
+    expect(find.text('Deine Hand · 30').hitTestable(), findsOneWidget);
+    expect(horizontalPanels(), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(confirm);
-    expect(confirm.hitTestable(), findsOneWidget);
-
     await closeTable(tester, vm, loc);
   });
+
+  testWidgets('grouped bid controls support keyboard selection', (
+    tester,
+  ) async {
+    final (vm, loc) = await openBid(tester, 30, const Size(320, 640));
+    const rangeKey = ValueKey('bid-range-10');
+    final range = find.byKey(rangeKey);
+    expect(find.byTooltip('Show bids from 10 to 19'), findsOneWidget);
+    expect(tester.getSize(range).width, greaterThanOrEqualTo(44));
+    expect(tester.getSize(range).height, greaterThanOrEqualTo(44));
+
+    await focusNext<ChoiceChip>(tester, rangeKey);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final selected = tester.widget<ChoiceChip>(range);
+    expect(selected.selected, isTrue);
+    final selectedFill =
+        selected.selectedColor ??
+        Theme.of(tester.element(range)).chipTheme.selectedColor!;
+    final background = Color.alphaBlend(selectedFill, ArcanaTheme.raised);
+    final foreground = selected.labelStyle?.color;
+    expect(foreground, isNotNull);
+    expect(
+      (foreground!.computeLuminance() + .05) /
+          (background.computeLuminance() + .05),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(vm.gameState.players.first.hasBid, isFalse);
+
+    final bid = vm.bidOptions.firstWhere((value) => value >= 10 && value < 20);
+    await focusNext<FilledButton>(tester, ValueKey('bid-$bid'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(vm.gameState.players.first.predictedTricks, bid);
+    expect(vm.gameState.players.first.hasBid, isTrue);
+    await closeTable(tester, vm, loc);
+  });
+}
+
+Future<void> focusNext<T extends Widget>(WidgetTester tester, Key key) async {
+  Key? focusedKey() => FocusManager.instance.primaryFocus?.context
+      ?.findAncestorWidgetOfExactType<T>()
+      ?.key;
+  for (var attempt = 0; attempt < 18 && focusedKey() != key; attempt++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+  }
+  expect(focusedKey(), key);
 }
 
 Finder horizontalPanels() => find.byWidgetPredicate(
