@@ -1,0 +1,5 @@
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|flutter(_bootstrap|_service_worker)?\.js|main\.dart\.js|manifest\.json|version\.json)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
