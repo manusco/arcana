@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:arcana/services/high_score_service.dart';
 import 'package:arcana/services/player_data_migration.dart';
 
 Map<String, dynamic> payload() => {
@@ -11,6 +12,23 @@ Map<String, dynamic> payload() => {
 };
 
 void main() {
+  test('merged scores stay exportable after duplicate and large imports', () {
+    HighScoreEntry score(String name) =>
+        HighScoreEntry(username: name, score: 20, date: DateTime.utc(2026));
+    final first = score('ä' * 265000);
+    final second = score('ö' * 265000);
+    List<HighScoreEntry> merge(List<HighScoreEntry> incoming) =>
+        prepareMergedScores(
+          match: null,
+          language: 'de',
+          existing: [first],
+          incoming: incoming,
+        );
+
+    expect(merge([first]), [first]);
+    expect(() => merge([second]), throwsA(isA<PlayerDataMergeTooLarge>()));
+  });
+
   test(
     'malformed, unsupported and oversized payloads fail before storage access',
     () async {

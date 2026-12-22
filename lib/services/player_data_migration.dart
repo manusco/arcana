@@ -57,6 +57,14 @@ Future<String> _exportPlayerData() async {
   _validateMatch(match);
   final language = _validateLanguage(readMigrationPreference('language'));
   final scores = _decodeScores(readMigrationPreference('scores'));
+  return _encodeArchive(match, language, scores);
+}
+
+String _encodeArchive(
+  String? match,
+  String? language,
+  List<HighScoreEntry> scores,
+) {
   final encoded = jsonEncode({
     'format': 'arcana-player-data',
     'version': 1,
@@ -97,23 +105,38 @@ Future<PlayerDataImportResult> _importPlayerData(String json) async {
   final language = _validateLanguage(data['language']);
   final scores = _validateScores(data['scores']);
 
+  late String? latestLanguage;
+  late List<HighScoreEntry> top;
+  String? destinationMatch;
+  void prepare(String? existing) {
+    _validateMatch(existing);
+    destinationMatch = existing ?? match;
+    latestLanguage = _validateLanguage(readMigrationPreference('language'));
+    top = prepareMergedScores(
+      match: destinationMatch,
+      language: latestLanguage ?? language,
+      existing: _decodeScores(readMigrationPreference('scores')),
+      incoming: scores,
+    );
+  }
+
+  var matchStatus = 'absent';
   try {
-    _validateMatch(await readMigrationCheckpoint());
-    _validateLanguage(readMigrationPreference('language'));
-    _decodeScores(readMigrationPreference('scores'));
+    if (match == null) {
+      prepare(await readMigrationCheckpoint());
+    } else {
+      // Check the final archive inside the transaction, before adding a save.
+      final inserted = await insertMigrationCheckpoint(match, prepare);
+      matchStatus = inserted
+          ? (match.isEmpty ? 'cleared' : 'imported')
+          : 'kept';
+      // Another tab may have changed preferences while the write committed.
+      prepare(destinationMatch);
+    }
   } on FormatException {
     throw StateError('Existing Arcana data is invalid.');
   }
-  final matchStatus = match == null
-      ? 'absent'
-      : await insertMigrationCheckpoint(match, _validateMatch)
-      ? (match.isEmpty ? 'cleared' : 'imported')
-      : 'kept';
 
-  // Re-read synchronously after the checkpoint transaction in case another
-  // tab wrote preferences while it was awaiting commit.
-  final latestLanguage = _validateLanguage(readMigrationPreference('language'));
-  final latestScores = _decodeScores(readMigrationPreference('scores'));
   final languageStatus = language == null
       ? 'absent'
       : latestLanguage != null
@@ -122,8 +145,40 @@ Future<PlayerDataImportResult> _importPlayerData(String json) async {
   if (languageStatus == 'imported') {
     writeMigrationPreference('language', language!);
   }
+  if (scores.isNotEmpty) {
+    writeMigrationPreference(
+      'scores',
+      jsonEncode(top.map((entry) => entry.toJson()).toList()),
+    );
+  }
+  return PlayerDataImportResult(matchStatus, languageStatus, top.length);
+}
+
+class PlayerDataMergeTooLarge implements Exception {
+  const PlayerDataMergeTooLarge();
+}
+
+List<HighScoreEntry> prepareMergedScores({
+  required String? match,
+  required String? language,
+  required List<HighScoreEntry> existing,
+  required List<HighScoreEntry> incoming,
+}) {
+  final top = incoming.isEmpty ? existing : _mergeScores(existing, incoming);
+  try {
+    _encodeArchive(match, language, top);
+  } on FormatException {
+    throw const PlayerDataMergeTooLarge();
+  }
+  return top;
+}
+
+List<HighScoreEntry> _mergeScores(
+  List<HighScoreEntry> existing,
+  List<HighScoreEntry> incoming,
+) {
   final merged = <String, HighScoreEntry>{};
-  for (final entry in [...latestScores, ...scores]) {
+  for (final entry in [...existing, ...incoming]) {
     final prior = merged[entry.username];
     if (prior == null || entry.score > prior.score) {
       merged[entry.username] = entry;
@@ -139,16 +194,5 @@ Future<PlayerDataImportResult> _importPlayerData(String json) async {
         ? score
         : order[a.username]!.compareTo(order[b.username]!);
   });
-  final top = ranked.take(100).toList();
-  if (scores.isNotEmpty) {
-    writeMigrationPreference(
-      'scores',
-      jsonEncode(top.map((entry) => entry.toJson()).toList()),
-    );
-  }
-  return PlayerDataImportResult(
-    matchStatus,
-    languageStatus,
-    scores.isEmpty ? latestScores.length : top.length,
-  );
+  return ranked.take(100).toList();
 }

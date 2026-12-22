@@ -2,6 +2,8 @@
 
 ## 2026-12-22 – Cross-origin recovery
 
+- Size-check the exact merged UTF-8 archive before inserting a checkpoint or writing preferences. Two valid files below 1 MiB can exceed the export limit together. Check after score deduplication and ranking so a duplicate remains safe to retry.
+
 - Export reads IndexedDB before legacy fallback; a stored empty string is intentional, while an explicitly invalid row is corruption. Use `getKey` to distinguish a missing row from a stored null. Insert only when no destination checkpoint or legacy save exists, in one read-write transaction.
 - The shared studio origin owns other applications too. Arcana owns `flutter.arcana_language_code` there; the old origin and native app retain `language_code`. Use one preference-key definition for normal gameplay and transfer; serialize recovery and preference writes with Web Locks in supported browsers.
 - Legacy Flutter offline workers can cache the old application code. Keep a direct recovery path, unregister only the Arcana root worker, and retain caches and player data. A local previous-release fixture verifies the real transition.

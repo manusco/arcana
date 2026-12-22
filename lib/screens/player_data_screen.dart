@@ -18,6 +18,7 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
   bool _exported = false;
   bool _failed = false;
   bool _invalidFile = false;
+  bool _mergeTooLarge = false;
   PlayerDataImportResult? _result;
 
   Future<void> _transfer({required bool importing}) async {
@@ -26,6 +27,7 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
       _busy = true;
       _failed = false;
       _invalidFile = false;
+      _mergeTooLarge = false;
       _result = null;
       _exported = false;
     });
@@ -39,6 +41,8 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
         downloadPlayerData(await exportPlayerData());
         if (mounted) setState(() => _exported = true);
       }
+    } on PlayerDataMergeTooLarge {
+      if (mounted) setState(() => _mergeTooLarge = true);
     } on FormatException {
       if (mounted) {
         setState(() {
@@ -106,6 +110,13 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
         t(
           'Your download is ready. Keep the file and import it at the other Arcana address.',
           'Dein Download ist bereit. Bewahre die Datei auf und importiere sie unter der anderen Arcana-Adresse.',
+        ),
+      );
+    } else if (_mergeTooLarge) {
+      status.add(
+        t(
+          'Together with your existing data, this file exceeds the 1 MiB export limit. Choose a smaller file.',
+          'Zusammen mit deinen vorhandenen Spieldaten überschreitet diese Datei die Exportgrenze von 1 MiB. Wähle eine kleinere Datei.',
         ),
       );
     } else if (_failed) {
@@ -210,7 +221,7 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
                           color: ArcanaTheme.surface,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: _failed
+                            color: _failed || _mergeTooLarge
                                 ? ArcanaTheme.danger
                                 : ArcanaTheme.line,
                           ),
@@ -218,7 +229,7 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
                         child: Text(
                           status.join('\n'),
                           style: theme.bodyMedium?.copyWith(
-                            color: _failed
+                            color: _failed || _mergeTooLarge
                                 ? ArcanaTheme.danger
                                 : ArcanaTheme.parchment,
                           ),
