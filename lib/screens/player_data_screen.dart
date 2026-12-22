@@ -59,6 +59,8 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final showOtherAddress =
+        isStudioTarget || const bool.fromEnvironment('ARCANA_STUDIO_ACCEPTED');
     final german =
         context.watch<LocalizationService>().currentLocale.languageCode == 'de';
     String t(String en, String de) => german ? de : en;
@@ -107,10 +109,15 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
       );
     } else if (_exported) {
       status.add(
-        t(
-          'Your download is ready. Keep the file and import it at the other Arcana address.',
-          'Dein Download ist bereit. Bewahre die Datei auf und importiere sie unter der anderen Arcana-Adresse.',
-        ),
+        !showOtherAddress
+            ? t(
+                'Your download is ready. Keep the file in a safe place.',
+                'Dein Download ist bereit. Bewahre die Datei sicher auf.',
+              )
+            : t(
+                'Your download is ready. Keep the file and import it at the other Arcana address.',
+                'Dein Download ist bereit. Bewahre die Datei auf und importiere sie unter der anderen Arcana-Adresse.',
+              ),
       );
     } else if (_mergeTooLarge) {
       status.add(
@@ -168,10 +175,15 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    t(
-                      'Your saved match, high scores and language are stored in this browser. Download a file on your old Arcana address and import it on the new address. Close other Arcana tabs while transferring. The file stays on your device.',
-                      'Dein gespeichertes Spiel, deine Bestenliste und deine Sprache werden in diesem Browser gespeichert. Lade die Datei unter deiner alten Arcana-Adresse herunter und importiere sie unter der neuen. Schließe während der Übertragung andere Arcana-Tabs. Die Datei bleibt auf deinem Gerät.',
-                    ),
+                    !showOtherAddress
+                        ? t(
+                            'Download your saved match, high scores and language as a file, or import a file you saved earlier. Close other Arcana tabs first.',
+                            'Lade deinen Spielstand, deine Bestenliste und deine Spracheinstellungen als Datei herunter oder importiere eine gespeicherte Datei. Schließe vorher alle anderen Arcana-Tabs.',
+                          )
+                        : t(
+                            'Your saved match, high scores and language are stored in this browser. Download a file on your old Arcana address and import it on the new address. Close other Arcana tabs while transferring. The file stays on your device.',
+                            'Dein gespeichertes Spiel, deine Bestenliste und deine Sprache werden in diesem Browser gespeichert. Lade die Datei unter deiner alten Arcana-Adresse herunter und importiere sie unter der neuen. Schließe während der Übertragung andere Arcana-Tabs. Die Datei bleibt auf deinem Gerät.',
+                          ),
                     style: theme.bodyLarge,
                   ),
                   const SizedBox(height: 22),
@@ -194,22 +206,24 @@ class _PlayerDataScreenState extends State<PlayerDataScreen> {
                     ),
                     label: Text(isStudioTarget ? exportLabel : importLabel),
                   ),
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: _busy ? null : openOtherRecoveryPage,
-                    icon: const Icon(Icons.arrow_forward),
-                    label: Text(
-                      isStudioTarget
-                          ? t(
-                              'Open original Arcana recovery',
-                              'Datentransfer im bisherigen Arcana öffnen',
-                            )
-                          : t(
-                              'Open new Arcana recovery',
-                              'Datentransfer im neuen Arcana öffnen',
-                            ),
+                  if (showOtherAddress) ...[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _busy ? null : openOtherRecoveryPage,
+                      icon: const Icon(Icons.arrow_forward),
+                      label: Text(
+                        isStudioTarget
+                            ? t(
+                                'Open original Arcana recovery',
+                                'Datentransfer im bisherigen Arcana öffnen',
+                              )
+                            : t(
+                                'Open new Arcana recovery',
+                                'Datentransfer im neuen Arcana öffnen',
+                              ),
+                      ),
                     ),
-                  ),
+                  ],
                   if (_busy) const LinearProgressIndicator(),
                   if (status.isNotEmpty) ...[
                     const SizedBox(height: 14),

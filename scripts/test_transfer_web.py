@@ -87,6 +87,32 @@ class TransferTest(unittest.TestCase):
                 self.ftp.storbinary.assert_not_called()
                 self.ftp.reset_mock()
 
+    def test_studio_offline_only(self):
+        base = '/fixture/app/'
+        with self.assertRaises(ValueError):
+            plan(self.root, base, studio=True)
+        marker = '<base href="/play/arcana/">'
+        (self.root / 'index.html').write_text(marker)
+        (self.root / 'recovery').mkdir()
+        (self.root / 'recovery/index.html').write_text(marker)
+        (self.root / 'manifest.json').write_text(
+            '{"scope":"/play/arcana/","id":"/play/arcana/","start_url":"/play/arcana/"}')
+        self.assertIn(base + 'assets', plan(self.root, base, studio=True))
+        for bad in ['', '/', '/arcana/', '/arcana/app/', '/app', '/a//b/', '/../', '/a%2fb/']:
+            with self.assertRaises(ValueError):
+                plan(self.root, bad, studio=True)
+        (self.root / 'index.html').write_text('<base href="/">' + marker)
+        with self.assertRaises(ValueError):
+            plan(self.root, base, studio=True)
+        with self.assertRaises(ValueError):
+            plan(self.root, '/arcana/')
+        from transfer_web import main
+        with patch('sys.argv', ['transfer_web', str(self.root), '--base', base,
+                                '--studio-plan', '--upload']), patch('ftplib.FTP_TLS') as ftp:
+            with self.assertRaises(SystemExit), patch('sys.stderr'):
+                main()
+            ftp.assert_not_called()
+
     def test_existing_base_only_and_atomic_per_file_uploads(self):
         transfer(self.root, '/arcana/', self.ftp)
         self.assertEqual(self.ftp.mock_calls[:2], [call.cwd('/arcana/'), call.pwd()])
