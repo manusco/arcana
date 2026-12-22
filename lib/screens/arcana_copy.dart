@@ -18,6 +18,7 @@ const _copy = <String, (String, String)>{
   'play': ('Play', 'Spielen'),
   'how_to_play': ('How to play', 'Spielanleitung'),
   'records': ('Classic records', 'Klassische Bestenliste'),
+  'player_data': ('Player data', 'Spieldaten'),
   'records_empty': (
     'Finish a Classic match to set your first record on this device.',
     'Beende ein klassisches Spiel, um deinen ersten Rekord auf diesem Gerät zu setzen.',

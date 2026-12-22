@@ -1,7 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-import 'score_hostname_native.dart'
-    if (dart.library.js_interop) 'score_hostname_web.dart';
+import 'player_data_preferences.dart';
+import 'player_data_lock.dart';
 
 class HighScoreEntry {
   final String username;
@@ -28,27 +28,10 @@ class HighScoreEntry {
 }
 
 class HighScoreService {
-  // Environment-based storage key to isolate dev/staging/production scores
-  static String get _storageKey {
-    final hostname = scoreHostname;
-
-    // Development environment (localhost)
-    if (hostname.contains('localhost') || hostname.contains('127.0.0.1')) {
-      return 'arcana_high_scores_dev';
-    }
-    // Staging environment (if you have one)
-    else if (hostname.contains('staging')) {
-      return 'arcana_high_scores_staging';
-    }
-    // Production environment
-    else {
-      return 'arcana_high_scores_prod';
-    }
-  }
-
   Future<List<HighScoreEntry>> getHighScores() async {
     final prefs = await SharedPreferences.getInstance();
-    final String? data = prefs.getString(_storageKey);
+    await prefs.reload();
+    final String? data = prefs.getString(highScorePreferenceKey);
     if (data == null) return [];
 
     try {
@@ -65,7 +48,10 @@ class HighScoreService {
 
   Future<void> saveHighScore(String username, int score) async {
     if (username.isEmpty) return;
+    await withPlayerDataLock(() => _saveHighScore(username, score));
+  }
 
+  Future<void> _saveHighScore(String username, int score) async {
     final scores = await getHighScores();
 
     // Check if user already has a score
@@ -93,7 +79,7 @@ class HighScoreService {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _storageKey,
+      highScorePreferenceKey,
       jsonEncode(topScores.map((e) => e.toJson()).toList()),
     );
   }

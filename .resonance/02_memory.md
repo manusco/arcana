@@ -1,5 +1,17 @@
 # Memory Log
 
+## 2026-12-22 – FTP isolation
+
+- Use only the literal existing legacy FTP base `/arcana/`. Never inspect parents or sibling directories, infer the base, mirror, or delete. Keep the upload script separate from the artifact revision and verify the working directory after each change. Production mapping and credentials remain operator-owned. MLSD can show a symlink as a directory or file. Check Unix LIST -a inside the verified base first and reject links before following any child.
+
+## 2026-12-22 – Cross-origin recovery
+
+- Size-check the exact merged UTF-8 archive before inserting a checkpoint or writing preferences. Two valid files below 1 MiB can exceed the export limit together. Check after score deduplication and ranking so a duplicate remains safe to retry.
+
+- Export reads IndexedDB before legacy fallback; a stored empty string is intentional, while an explicitly invalid row is corruption. Use `getKey` to distinguish a missing row from a stored null. Insert only when no destination checkpoint or legacy save exists, in one read-write transaction.
+- The shared studio origin owns other applications too. Arcana owns `flutter.arcana_language_code` there; the old origin and native app retain `language_code`. Use one preference-key definition for normal gameplay and transfer; serialize recovery and preference writes with Web Locks in supported browsers.
+- Legacy Flutter offline workers can cache the old application code. Keep a direct recovery path, unregister only the Arcana root worker, and retain caches and player data. A local previous-release fixture verifies the real transition.
+
 ## 2026-01-09 - Resonance Initialized
 - Framework setup complete
 - 16 specialist roles downloaded
@@ -35,3 +47,6 @@
 - Total test suite now stands at 13 tests, all passing.
 - Lesson: Widget tests involving animations require `pumpAndSettle()` to handle pending timers.
 - Lesson: Provider dependencies in widgets must be explicitly mocked/provided in `testWidgets`.
+
+## 2026-12-22 - Web renderer and font security
+- `--no-web-resources-cdn` keeps Flutter CanvasKit executable assets local, but Flutter independently fetches default Roboto and fallback fonts. Bundle the ordinary text/symbol fonts with licenses and prove no external requests in real browser standard gameplay. Retain the engine fallback for user-supplied Unicode beyond the bundled glyphs; document it. Verify scoped app headers through real Apache and protect FTP synchronization files and directory indexes.

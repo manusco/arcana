@@ -1,3 +1,7 @@
+## Mandatory FTP boundary
+
+Never read, list, enter, write, rename or delete outside this repository's explicitly configured FTP base. Arcana's only configured transfer is the legacy manual release to the existing `/arcana/` directory. Never infer a base from a URL or login directory, probe parents, create the base, mirror or delete. Stop if the base is absent, unverified or redirected. Verify locally with synthetic credentials only. Production access, configuration and workflow dispatch are operator-owned and require separate authorization.
+
 # RESONANCE v1.7  
 **Maintained by: [divisionAI.co](https://divisionAI.co)**
 

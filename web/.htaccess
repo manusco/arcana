@@ -1,5 +1,18 @@
+Options -Indexes
+
+<Files ".ftp-deploy-sync-state.json">
+  Require all denied
+</Files>
+
+<Files ".arcana-upload-*">
+  Require all denied
+</Files>
+
+# Flutter generates stable, unversioned filenames (including assets and CanvasKit).
+# Revalidate the game subtree even if the studio parent sets long cache lifetimes.
 <IfModule mod_headers.c>
-  <FilesMatch "^(index\.html|flutter(_bootstrap|_service_worker)?\.js|main\.dart\.js|manifest\.json|version\.json)$">
-    Header set Cache-Control "no-cache"
-  </FilesMatch>
+  Header set Cache-Control "no-cache"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin"
+  Header always set Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 </IfModule>

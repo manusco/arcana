@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'viewmodels/game_viewmodel.dart';
 import 'services/localization_service.dart';
 import 'screens/game_screen.dart';
+import 'screens/player_data_screen.dart';
+import 'services/player_data_files.dart';
 import 'theme/arcana_theme.dart';
 
 void main() {
@@ -23,7 +25,7 @@ class MyApp extends StatelessWidget {
         title: 'Arcana',
         debugShowCheckedModeBanner: false,
         theme: ArcanaTheme.dark,
-        home: const GameScreen(),
+        home: isRecoveryPage ? const PlayerDataScreen() : const GameScreen(),
       ),
     );
   }
