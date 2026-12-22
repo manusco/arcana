@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../services/high_score_service.dart';
 import '../services/localization_service.dart';
@@ -51,7 +50,8 @@ class HighScoreWidget extends StatelessWidget {
                   const SizedBox(width: 8),
                   Text(
                     context.watch<LocalizationService>().translate('high_scores'),
-                    style: GoogleFonts.cinzel(
+                    style: TextStyle(
+                      fontFamily: 'Arcana Display',
                       color: const Color(0xFFFFD700),
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
@@ -83,7 +83,7 @@ class HighScoreWidget extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text(
                     context.watch<LocalizationService>().translate('no_high_scores_yet'),
-                    style: GoogleFonts.roboto(
+                    style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.7),
                       fontSize: 16,
                     ),
@@ -124,7 +124,8 @@ class HighScoreWidget extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '$rank',
-                          style: GoogleFonts.robotoMono(
+                          style: TextStyle(
+                            fontFamily: 'monospace',
                             color: rank == 1 ? Colors.black : Colors.white,
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
@@ -137,7 +138,7 @@ class HighScoreWidget extends StatelessWidget {
                     Expanded(
                       child: Text(
                         score.username,
-                        style: GoogleFonts.roboto(
+                        style: TextStyle(
                           color: Colors.white,
                           fontSize: 16,
                           fontWeight: rank == 1 ? FontWeight.bold : FontWeight.normal,
@@ -149,7 +150,8 @@ class HighScoreWidget extends StatelessWidget {
                     // Score
                     Text(
                       '${score.score}',
-                      style: GoogleFonts.robotoMono(
+                      style: TextStyle(
+                            fontFamily: 'monospace',
                         color: const Color(0xFFFFD700),
                         fontSize: 18,
                         fontWeight: FontWeight.bold,

@@ -14,6 +14,7 @@ class ArcanaLobby extends StatelessWidget {
     required this.onNewMatch,
     required this.onRules,
     required this.onRecords,
+    this.onTransfer,
   });
 
   final LocalizationService loc;
@@ -23,6 +24,7 @@ class ArcanaLobby extends StatelessWidget {
   final VoidCallback onNewMatch;
   final VoidCallback onRules;
   final VoidCallback onRecords;
+  final VoidCallback? onTransfer;
 
   String _t(String key) => arcanaCopy(loc, key);
 
@@ -172,6 +174,12 @@ class ArcanaLobby extends StatelessWidget {
               icon: const Icon(Icons.leaderboard_outlined, size: 20),
               label: Text(_t('records')),
             ),
+            if (onTransfer != null)
+              TextButton.icon(
+                onPressed: resuming ? null : onTransfer,
+                icon: const Icon(Icons.swap_horiz, size: 20),
+                label: Text(_t('player_data')),
+              ),
           ],
         ),
       ],

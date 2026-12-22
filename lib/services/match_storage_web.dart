@@ -115,3 +115,75 @@ Future<void> writeStoredMatch(String key, String? value) async {
   await _transaction((store) => store.put((value ?? '').toJS, key.toJS));
   _removeLegacyMatch(key);
 }
+
+void _withMigrationRecord(
+  web.IDBObjectStore store,
+  String key,
+  void Function(String?) use,
+  void Function(Object) fail,
+) {
+  // getKey distinguishes a missing row from a stored invalid null. Neither a
+  // corrupt row nor an existing tombstone may fall back to stale legacy data.
+  final lookup = store.getKey(key.toJS);
+  lookup.onsuccess = ((web.Event _) {
+    try {
+      if (lookup.result == null) {
+        final legacy = web.window.localStorage.getItem('flutter.$key');
+        use(legacy == null ? null : jsonDecode(legacy) as String);
+        return;
+      }
+      final read = store.get(key.toJS);
+      read.onsuccess = ((web.Event _) {
+        try {
+          final existing = read.result;
+          if (existing == null || !existing.isA<JSString>()) {
+            throw const FormatException('Invalid saved match.');
+          }
+          use((existing as JSString).toDart);
+        } catch (error) {
+          fail(error);
+        }
+      }).toJS;
+    } catch (error) {
+      fail(error);
+    }
+  }).toJS;
+}
+
+Future<String?> readMigrationMatch(String key) async {
+  String? value;
+  Object? failure;
+  await _transaction((store) {
+    _withMigrationRecord(
+      store,
+      key,
+      (record) => value = record,
+      (error) => failure = error,
+    );
+  });
+  if (failure != null) throw failure!;
+  return value;
+}
+
+Future<bool> insertMigrationMatch(
+  String key,
+  String value,
+  void Function(String?) validate,
+) async {
+  var inserted = false;
+  Object? failure;
+  await _transaction((store) {
+    _withMigrationRecord(store, key, (existing) {
+      validate(existing);
+      if (existing == null) {
+        store.add(value.toJS, key.toJS);
+        inserted = true;
+      }
+    }, (error) => failure = error);
+  });
+  if (failure != null) throw failure!;
+  if (inserted && await readMigrationMatch(key) != value) {
+    throw StateError('Imported match could not be verified.');
+  }
+  return inserted;
+}

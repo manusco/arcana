@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/enums.dart';
 import '../services/localization_service.dart';
+import '../services/player_data_files.dart';
 import '../viewmodels/game_viewmodel.dart';
 import '../widgets/live_table.dart';
 import 'arcana_copy.dart';
@@ -198,6 +200,7 @@ class _GameScreenState extends State<GameScreen> {
           onNewMatch: _openSetup,
           onRules: _showRules,
           onRecords: _showRecords,
+          onTransfer: kIsWeb && !vm.savePending ? openRecoveryPage : null,
         ),
       );
     } else if (vm.phase == GamePhase.GAME_OVER) {

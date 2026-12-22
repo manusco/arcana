@@ -29,6 +29,8 @@ abstract final class ArcanaTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: voidInk,
       useMaterial3: true,
+      fontFamily: 'Roboto',
+      fontFamilyFallback: const ['Arcana Symbols'],
     );
     final text = theme.textTheme;
     return theme.copyWith(

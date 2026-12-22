@@ -1,5 +1,13 @@
 # Current State
 
+## 2026-12-22 – 23moments migration
+
+- Local branch `codex/23moments-nested-arcana` implements compatible legacy and `/play/arcana/` builds plus user-initiated player data recovery at each app's `recovery/` URL. The studio architecture baseline is `.resonance/04_systems.md` in the sibling 23moments repository; runbook is `docs/23moments-migration.md`.
+- Both targets build with Flutter 3.38.3, the Flutter and release contract tests pass, and the composed Chromium/WebKit migration matrix verified named active match resumption, local scores and preferences, duplicate/conflict cases, tombstones, corrupt data, partial failures, retries, concurrent imports, virtual production key separation and old service-worker recovery. Local Apache verified actual built app and recovery headers.
+- Live release, scoped FTPS destination verification, old-domain redirect exceptions and studio link switch remain owner-operated. No public game data was accessed or transferred.
+
+- Security hardening self-hosts CanvasKit and everyday fonts, drops eight unused dependencies and denies transfer-state and directory browsing with scoped HTTP headers. OSV returned no advisories for all 44 final hosted lockfile entries. Browser standard game flow on both layouts loaded no external resources in Chromium and WebKit. Unicode fallback for unusual player-supplied glyphs is retained.
+
 ## Phase
 Live and iterating.
 
