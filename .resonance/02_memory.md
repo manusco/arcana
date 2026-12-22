@@ -1,5 +1,9 @@
 # Memory Log
 
+## 2026-12-22 – FTP isolation
+
+- Use only the literal existing legacy FTP base `/arcana/`. Never inspect parents or sibling directories, infer the base, mirror, or delete. Keep the upload script separate from the artifact revision and verify the working directory after each change. Production mapping and credentials remain operator-owned.
+
 ## 2026-12-22 – Cross-origin recovery
 
 - Size-check the exact merged UTF-8 archive before inserting a checkpoint or writing preferences. Two valid files below 1 MiB can exceed the export limit together. Check after score deduplication and ranking so a duplicate remains safe to retry.
