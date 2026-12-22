@@ -49,32 +49,93 @@ def plan(root, base):
     return directories
 
 
-def enter(ftp, directory, *, create=False):
-    try:
-        ftp.cwd(directory)
-    except ftplib.error_perm as error:
-        if not create or not str(error).startswith('550 '):
-            raise
-        ftp.mkd(directory)
-        ftp.cwd(directory)
+def verify_directory(ftp, directory):
     expected = directory.rstrip('/')
     if ftp.pwd() not in (expected, expected + '/'):
         raise ValueError('FTP working directory differs from the requested path')
 
 
+def listing(ftp, directory):
+    if not directory.startswith(LEGACY_BASE) or (
+            directory != LEGACY_BASE and
+            not all(SAFE_NAME.fullmatch(part) for part in directory[len(LEGACY_BASE):].split('/'))):
+        raise ValueError('Unsafe FTP directory')
+    ftp.cwd(directory)
+    verify_directory(ftp, directory)
+
+    # MLSD can report a symlink as its target type. Require independent Unix
+    # metadata, including hidden files, before entering any child directory.
+    entries = {}
+
+    def record(line):
+        fields = line.split(None, 8)
+        if len(fields) != 9 or not re.fullmatch(r'[-d][rwxstST-]{9}', fields[0]):
+            raise ValueError('Remote link, special file or unsupported Unix listing')
+        name = fields[8]
+        if name in entries:
+            raise ValueError('Duplicate remote entry')
+        if name not in ('.', '..'):
+            entries[name] = 'dir' if fields[0][0] == 'd' else 'file'
+
+    ftp.retrlines('LIST -a', record)
+    machine = {}
+    for name, facts in ftp.mlsd():
+        kind = facts.get('type', '').lower()
+        if (name, kind) in (('.', 'cdir'), ('..', 'pdir')):
+            continue
+        if name in machine or kind not in ('file', 'dir'):
+            raise ValueError('Ambiguous MLSD entry')
+        machine[name] = kind
+    if entries != machine:
+        raise ValueError('Remote directory listings disagree')
+    return entries
+
+
+def parent_and_name(directory):
+    parent, name = directory.rsplit('/', 1)
+    return (LEGACY_BASE if parent == LEGACY_BASE.rstrip('/') else parent), name
+
+
 def upload(ftp, directories):
-    # Preorder validates every parent before its children. The base must exist.
+    # Preflight existing parents and leaves before issuing even one MKD.
+    observed = {}
+    for directory, files in directories.items():
+        if directory != LEGACY_BASE:
+            parent, name = parent_and_name(directory)
+            kind = observed[parent].get(name)
+            if kind is None:
+                observed[directory] = {}
+                continue
+            if kind != 'dir':
+                raise ValueError('Expected a remote directory')
+        entries = observed[directory] = listing(ftp, directory)
+        if any(entries.get(path.name, 'file') != 'file' for path in files):
+            raise ValueError('Expected a regular remote file')
+
     for directory in directories:
-        enter(ftp, directory, create=directory != LEGACY_BASE)
+        if directory == LEGACY_BASE:
+            continue
+        parent, name = parent_and_name(directory)
+        if name not in observed[parent]:
+            if name in listing(ftp, parent):
+                raise ValueError('Destination changed during the transfer')
+            ftp.mkd(directory)
+            if listing(ftp, directory):
+                raise ValueError('New remote directory is not empty')
+
     # Send assets first and publish the root index last. Never delete on error.
     for directory, files in reversed(directories.items()):
-        enter(ftp, directory)
+        entries = listing(ftp, directory)
         prefix = directory.rstrip('/') + '/'
         for path in files:
-            temporary = prefix + '.arcana-upload-' + secrets.token_hex(16)
+            temporary = '.arcana-upload-' + secrets.token_hex(16)
+            if temporary in entries or entries.get(path.name, 'file') != 'file':
+                raise ValueError('Unsafe remote upload target')
             with path.open('rb') as stream:
-                ftp.storbinary('STOR ' + temporary, stream)
-            ftp.rename(temporary, prefix + path.name)
+                verify_directory(ftp, directory)
+                ftp.storbinary('STOR ' + prefix + temporary, stream)
+            verify_directory(ftp, directory)
+            ftp.rename(prefix + temporary, prefix + path.name)
 
 
 def main():

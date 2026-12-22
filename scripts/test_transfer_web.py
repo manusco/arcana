@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import ANY, Mock, call, patch
 
 from transfer_web import plan, upload
 
@@ -26,15 +26,31 @@ class TransferTest(unittest.TestCase):
         self.ftp = Mock(spec=ftplib.FTP_TLS)
         self.ftp.cwd.side_effect = lambda path: setattr(self.ftp.pwd, 'return_value', path)
 
+        self.ftp.mlsd.return_value = []
+
+    def test_reject_remote_links_and_ambiguous_listings(self):
+        for line in ['lrwxrwxrwx 1 owner group 10 Dec 22 12:00 assets -> ../sibling',
+                     'lrwxrwxrwx 1 owner group 10 Dec 22 12:00 index.html -> ../other',
+                     'drwxrwxrwx 1 owner group 10 Dec 22 12:00 unexpected',
+                     'unsupported format', '']:
+            with self.subTest(line=line):
+                self.ftp.mlsd.return_value = [('assets', {'type': 'dir'})]
+                self.ftp.retrlines.side_effect = lambda cmd, receive: receive(line)
+                with self.assertRaises(ValueError):
+                    transfer(self.root, '/arcana/', self.ftp)
+                self.ftp.retrlines.assert_called_with('LIST -a', ANY)
+                self.ftp.cwd.assert_called_once_with('/arcana/')
+                self.ftp.mkd.assert_not_called()
+                self.ftp.storbinary.assert_not_called()
+                self.ftp.reset_mock()
+
     def test_existing_base_only_and_atomic_per_file_uploads(self):
-        self.ftp.cwd.side_effect = [None, ftplib.error_perm('550 missing'), None, None, None]
-        self.ftp.pwd.side_effect = ['/arcana', '/arcana/assets', '/arcana/assets', '/arcana/']
         transfer(self.root, '/arcana/', self.ftp)
         self.assertEqual(self.ftp.mock_calls[:2], [call.cwd('/arcana/'), call.pwd()])
         self.ftp.mkd.assert_called_once_with('/arcana/assets')
         renamed = []
         for method, args, _ in self.ftp.mock_calls:
-            self.assertIn(method, {'cwd', 'pwd', 'mkd', 'storbinary', 'rename'})
+            self.assertIn(method, {'cwd', 'pwd', 'mkd', 'storbinary', 'rename', 'retrlines', 'mlsd'})
             if method == 'cwd':
                 self.assertIn(args[0], {'/arcana/', '/arcana/assets'})
             if method == 'storbinary':
@@ -89,12 +105,42 @@ class TransferTest(unittest.TestCase):
             transfer(self.root, '/arcana/', self.ftp)
         self.assertEqual(self.ftp.mock_calls, [call.cwd('/arcana/')])
         self.ftp.cwd.side_effect = None
+        self.ftp.mlsd.return_value = [('assets', {'type': 'dir'})]
+        self.ftp.retrlines.side_effect = lambda cmd, receive: receive(
+            'drwxrwxrwx 1 owner group 10 Dec 22 12:00 assets')
         for replies in [['/'], ['/arcana', '/other/assets']]:
             self.ftp.pwd.side_effect = replies
             with self.assertRaises(ValueError):
                 transfer(self.root, '/arcana/', self.ftp)
         self.ftp.mkd.assert_not_called()
         self.ftp.storbinary.assert_not_called()
+
+    @patch('transfer_web.secrets.token_hex', return_value='abc')
+    def test_temp_collision_aborts_before_upload(self, _token):
+        def contents():
+            if self.ftp.pwd.return_value == '/arcana/':
+                return 'assets', 'dir', 'drwxrwxrwx'
+            return '.arcana-upload-abc', 'file', '-rw-rw-rw-'
+
+        def listing(command, receive):
+            name, _, mode = contents()
+            receive(f'{mode} 1 owner group 10 Dec 22 12:00 {name}')
+
+        self.ftp.retrlines.side_effect = listing
+        self.ftp.mlsd.side_effect = lambda: [(contents()[0], {'type': contents()[1]})]
+        with self.assertRaisesRegex(ValueError, 'Unsafe remote upload target'):
+            transfer(self.root, '/arcana/', self.ftp)
+        self.ftp.storbinary.assert_not_called()
+        self.ftp.mkd.assert_not_called()
+
+    def test_wrong_directory_after_upload_stops_before_rename(self):
+        def redirect(*args):
+            self.ftp.pwd.return_value = '/other'
+        self.ftp.storbinary.side_effect = redirect
+        with self.assertRaisesRegex(ValueError, 'working directory'):
+            transfer(self.root, '/arcana/', self.ftp)
+        self.ftp.storbinary.assert_called_once()
+        self.ftp.rename.assert_not_called()
 
     def test_failed_upload_stops_before_rename(self):
         self.ftp.storbinary.side_effect = ftplib.error_temp('426 interrupted')

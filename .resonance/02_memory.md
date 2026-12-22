@@ -2,7 +2,7 @@
 
 ## 2026-12-22 – FTP isolation
 
-- Use only the literal existing legacy FTP base `/arcana/`. Never inspect parents or sibling directories, infer the base, mirror, or delete. Keep the upload script separate from the artifact revision and verify the working directory after each change. Production mapping and credentials remain operator-owned.
+- Use only the literal existing legacy FTP base `/arcana/`. Never inspect parents or sibling directories, infer the base, mirror, or delete. Keep the upload script separate from the artifact revision and verify the working directory after each change. Production mapping and credentials remain operator-owned. MLSD can show a symlink as a directory or file. Check Unix LIST -a inside the verified base first and reject links before following any child.
 
 ## 2026-12-22 – Cross-origin recovery
 
