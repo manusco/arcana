@@ -4,6 +4,10 @@ Options -Indexes
   Require all denied
 </Files>
 
+<Files ".arcana-upload-*">
+  Require all denied
+</Files>
+
 # Flutter generates stable, unversioned filenames (including assets and CanvasKit).
 # Revalidate the game subtree even if the studio parent sets long cache lifetimes.
 <IfModule mod_headers.c>

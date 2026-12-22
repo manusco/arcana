@@ -46,6 +46,7 @@ class ReleaseContractTest(unittest.TestCase):
                 self.assertIn('no-cache', headers)
                 self.assertIn('Options -Indexes', headers)
                 self.assertIn('Require all denied', headers)
+                self.assertIn('<Files ".arcana-upload-*">\n  Require all denied\n</Files>', headers)
                 self.assertIn('X-Content-Type-Options "nosniff"', headers)
                 self.assertIn("frame-ancestors 'none'", headers)
 

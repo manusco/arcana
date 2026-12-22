@@ -96,6 +96,16 @@ def parent_and_name(directory):
     return (LEGACY_BASE if parent == LEGACY_BASE.rstrip('/') else parent), name
 
 
+def checked_listing(ftp, directory):
+    # Recheck each ancestor from the verified base. A child can become a link
+    # after preflight or while the temporary file is being uploaded.
+    if directory != LEGACY_BASE:
+        parent, name = parent_and_name(directory)
+        if checked_listing(ftp, parent).get(name) != 'dir':
+            raise ValueError('Remote directory changed')
+    return listing(ftp, directory)
+
+
 def upload(ftp, directories):
     # Preflight existing parents and leaves before issuing even one MKD.
     observed = {}
@@ -117,23 +127,27 @@ def upload(ftp, directories):
             continue
         parent, name = parent_and_name(directory)
         if name not in observed[parent]:
-            if name in listing(ftp, parent):
+            if name in checked_listing(ftp, parent):
                 raise ValueError('Destination changed during the transfer')
             ftp.mkd(directory)
-            if listing(ftp, directory):
+            if checked_listing(ftp, directory):
                 raise ValueError('New remote directory is not empty')
 
     # Send assets first and publish the root index last. Never delete on error.
     for directory, files in reversed(directories.items()):
-        entries = listing(ftp, directory)
         prefix = directory.rstrip('/') + '/'
         for path in files:
+            entries = checked_listing(ftp, directory)
             temporary = '.arcana-upload-' + secrets.token_hex(16)
             if temporary in entries or entries.get(path.name, 'file') != 'file':
                 raise ValueError('Unsafe remote upload target')
             with path.open('rb') as stream:
                 verify_directory(ftp, directory)
                 ftp.storbinary('STOR ' + prefix + temporary, stream)
+            verify_directory(ftp, directory)
+            entries = checked_listing(ftp, directory)
+            if entries.get(temporary) != 'file' or entries.get(path.name, 'file') != 'file':
+                raise ValueError('Unsafe remote rename')
             verify_directory(ftp, directory)
             ftp.rename(prefix + temporary, prefix + path.name)
 

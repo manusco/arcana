@@ -26,9 +26,52 @@ class TransferTest(unittest.TestCase):
         self.ftp = Mock(spec=ftplib.FTP_TLS)
         self.ftp.cwd.side_effect = lambda path: setattr(self.ftp.pwd, 'return_value', path)
 
-        self.ftp.mlsd.return_value = []
+        self.remote = {'/arcana/': {}}
+
+        def mkdir(directory):
+            self.remote['/arcana/']['assets'] = 'dir'
+            self.remote[directory] = {}
+
+        def store(command, _stream):
+            self.remote[self.ftp.pwd.return_value][Path(command).name] = 'file'
+
+        def rename(source, destination):
+            entries = self.remote[self.ftp.pwd.return_value]
+            entries[Path(destination).name] = entries.pop(Path(source).name)
+
+        def listing(command, receive):
+            for name, kind in self.remote[self.ftp.pwd.return_value].items():
+                mode = {'dir': 'd', 'file': '-', 'link': 'l'}[kind]
+                receive(f'{mode}rwxrwxrwx 1 owner group 10 Dec 22 12:00 {name}')
+
+        self.ftp.retrlines.side_effect = listing
+        self.ftp.mlsd.side_effect = lambda: [
+            (name, {'type': kind}) for name, kind in self.remote[self.ftp.pwd.return_value].items()]
+        self.ftp.mkd.side_effect = mkdir
+        self.ftp.storbinary.side_effect = store
+        self.ftp.rename.side_effect = rename
+
+    def test_parent_replaced_after_store_blocks_rename(self):
+        store = self.ftp.storbinary.side_effect
+
+        def replace_parent(command, stream):
+            store(command, stream)
+            self.remote['/arcana/']['assets'] = 'link'
+
+        self.ftp.storbinary.side_effect = replace_parent
+        with self.assertRaisesRegex(ValueError, 'Remote link'):
+            transfer(self.root, '/arcana/', self.ftp)
+        self.ftp.rename.assert_not_called()
+
+    def test_disappearing_staged_file_blocks_rename(self):
+        self.ftp.storbinary.side_effect = None
+        with self.assertRaises(ValueError):
+            transfer(self.root, '/arcana/', self.ftp)
+        self.ftp.rename.assert_not_called()
+
 
     def test_reject_remote_links_and_ambiguous_listings(self):
+        self.ftp.mlsd.side_effect = None
         for line in ['lrwxrwxrwx 1 owner group 10 Dec 22 12:00 assets -> ../sibling',
                      'lrwxrwxrwx 1 owner group 10 Dec 22 12:00 index.html -> ../other',
                      'drwxrwxrwx 1 owner group 10 Dec 22 12:00 unexpected',
@@ -105,6 +148,7 @@ class TransferTest(unittest.TestCase):
             transfer(self.root, '/arcana/', self.ftp)
         self.assertEqual(self.ftp.mock_calls, [call.cwd('/arcana/')])
         self.ftp.cwd.side_effect = None
+        self.ftp.mlsd.side_effect = None
         self.ftp.mlsd.return_value = [('assets', {'type': 'dir'})]
         self.ftp.retrlines.side_effect = lambda cmd, receive: receive(
             'drwxrwxrwx 1 owner group 10 Dec 22 12:00 assets')
