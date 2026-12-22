@@ -1,6 +1,8 @@
-"""Plan or upload a prebuilt Arcana legacy release. Never discover a remote base."""
+"""Plan both Arcana releases offline. Upload legacy only. Never discover a remote base."""
 import argparse
 import ftplib
+from html.parser import HTMLParser
+import json
 import os
 from pathlib import Path
 import re
@@ -12,8 +14,31 @@ LEGACY_BASE = '/arcana/'
 SAFE_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*')
 
 
-def plan(root, base):
-    if base != LEGACY_BASE:
+class BaseTags(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'base':
+            self.tags.append(attrs)
+
+
+def verify_marker(path, expected):
+    parser = BaseTags()
+    parser.feed(path.read_text(encoding='utf-8'))
+    parser.close()
+    if parser.tags != [[('href', expected)]]:
+        raise ValueError(f'Expected exactly one Flutter base {expected}')
+
+
+def plan(root, base, *, studio=False):
+    if studio:
+        if (not base.startswith('/') or not base.endswith('/') or
+                base.startswith(LEGACY_BASE) or
+                not all(SAFE_NAME.fullmatch(part) for part in base[1:-1].split('/'))):
+            raise ValueError('Expected an explicit separate non-root directory with trailing slash')
+    elif base != LEGACY_BASE:
         raise ValueError('Expected the existing legacy FTP base /arcana/')
     if ('..' in root.parts or any(p.is_symlink() for p in root.parents) or
             not stat.S_ISDIR(root.lstat().st_mode)):
@@ -43,8 +68,15 @@ def plan(root, base):
     required = {'index.html', 'flutter_bootstrap.js', 'main.dart.js'}
     if not required.issubset(path.name for path in directories[base]):
         raise ValueError('Incomplete Flutter release')
-    if '<base href="/">' not in (root / 'index.html').read_text(encoding='utf-8'):
-        raise ValueError('Expected the legacy Flutter target')
+    expected = '/play/arcana/' if studio else '/'
+    verify_marker(root / 'index.html', expected)
+    if studio:
+        if not {'manifest.json', '.htaccess'}.issubset(path.name for path in directories[base]):
+            raise ValueError('Missing Studio release metadata')
+        verify_marker(root / 'recovery/index.html', expected)
+        manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
+        if any(manifest.get(key) != expected for key in ('id', 'start_url', 'scope')):
+            raise ValueError('Incorrect Studio manifest base')
     directories[base].sort(key=lambda path: path.name == 'index.html')
     return directories
 
@@ -156,10 +188,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('--base', required=True)
-    parser.add_argument('--upload', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--upload', action='store_true')
+    mode.add_argument('--studio-plan', action='store_true', help='Offline only, no FTP access')
     args = parser.parse_args()
-    directories = plan(args.root, args.base)
-    print(f'Validated {sum(map(len, directories.values()))} legacy files under {args.base}')
+    directories = plan(args.root, args.base, studio=args.studio_plan)
+    target = 'studio' if args.studio_plan else 'legacy'
+    print(f'Validated {sum(map(len, directories.values()))} {target} files under {args.base}')
     if not args.upload:
         return
     host, user, password = (os.environ[key] for key in ('FTP_SERVER', 'FTP_USERNAME', 'FTP_PASSWORD'))

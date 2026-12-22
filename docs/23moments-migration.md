@@ -10,6 +10,12 @@ Run `flutter pub get`, `flutter analyze`, `flutter test`, then use `python3 scri
 
 Run `python3 -m unittest discover -s scripts -p 'test_*.py'`. The studio repository provides `node scripts/test-arcana-web.cjs` from its root (with both Arcana builds, studio build, and the sibling Arcade Playwright installation available) for the composed URL smoke test. Serve the studio artifact under the real path locally and test loading assets, game start, legal navigation if present, reload, checkpoint restoration, language, and scores. Test mobile and desktop on Chromium and WebKit. Record the artifact revision and build output. Never send the studio target artifact to the current legacy destination. The nested target needs its own separately authorized publishing contract. Its public URL does not determine an FTP path.
 
+## Recovery link and offline rehearsal
+
+Default legacy builds keep file export and import available without advertising the future address. Studio always links back to legacy recovery. Only after the operator verifies the hosted nested app, reload, recovery and data round trip should a legacy release be built with `python3 scripts/build_web.py legacy --studio-accepted`. Rebuild without the flag to hide that link again.
+
+With an explicitly supplied operator candidate base, run `python3 -I scripts/transfer_web.py build/web-studio --studio-plan --base "$ARCANA_CANDIDATE_BASE"` locally. Supply an absolute non-root directory with a trailing slash separate from the legacy tree. The check validates local filenames, both HTML bases and PWA scope, identity and start URL. It cannot verify the hosting mapping and never connects. It cannot be combined with `--upload`. The operator must independently verify confinement and the mapping to the public game path before a future transfer change can replace the active base.
+
 ## Manual legacy transfer
 
 Only the operator may dispatch the legacy workflow. It still takes a full `artifact_commit` SHA containing the prebuilt `web-release/` directory. The transfer script comes from the workflow revision in a separate checkout. Check the planned files locally with `python3 -I scripts/transfer_web.py build/web-legacy --base /arcana/`. This command runs offline.

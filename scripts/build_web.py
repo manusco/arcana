@@ -66,10 +66,15 @@ def configure_release(output, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=TARGETS)
+    parser.add_argument('--studio-accepted', action='store_true',
+                        help='Enable the legacy link only after hosted Studio acceptance')
     args = parser.parse_args()
+    if args.studio_accepted and args.target != 'legacy':
+        parser.error('--studio-accepted applies only to legacy builds')
+    flags = ['--dart-define=ARCANA_STUDIO_ACCEPTED=true'] if args.studio_accepted else []
     base, _ = TARGETS[args.target]
     output = ROOT / 'build' / f'web-{args.target}'
-    subprocess.run(['flutter', 'build', 'web', '--release', '--base-href', base,
+    subprocess.run(['flutter', 'build', 'web', '--release', *flags, '--base-href', base,
                     '--pwa-strategy=none', '--no-web-resources-cdn', '--output', str(output)], cwd=ROOT, check=True)
     configure_release(output, args.target)
     print(f'Validated local web release: {output}')
